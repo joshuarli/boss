@@ -30,6 +30,8 @@ To install a commit on a host, `dev/tree DIRECTORY` collects its files with the 
 | `serve SETTINGS` | Serves the chat and answers messages until it is stopped |
 | `pair SETTINGS` | Prints the page address and a code that pairs one device, once, within ten minutes |
 | `unpair SETTINGS` | Forgets every device, for example after losing a phone |
+| `backup SETTINGS DEST` | Copies a consistent backup of the state directory into the missing or empty `DEST`; refuses while Boss serves |
+| `restore SETTINGS SOURCE` | Restores the backup `SOURCE` into the missing or empty state directory that `SETTINGS` names |
 
 ## Workers
 
@@ -49,7 +51,9 @@ kill or a reboot loses nothing and starts no worker twice. [xd](https://github.c
   with your credentials. For them a limit is an instruction, not a lock.
 - **Your settings file is not a place for secrets.** It is made to live in public dotfiles. The chat and the paired
   devices are in the state directory, readable by your user alone.
-- **Backup.** Stop Boss and copy the state directory. While it runs, the files of its two databases do not fit together.
+- **Backup.** Stop Boss, then run `boss backup SETTINGS DEST`. It takes Boss's lock, snapshots both databases with
+  SQLite's own copy, copies the work files, and keeps everything readable by its owner alone. `boss restore SETTINGS
+  SOURCE` restores it into a clean directory. Copying the files by hand while Boss runs does not fit together.
 - **A program that runs as your user can read the chat and pair itself.** Pairing keeps out the rest of the network.
 
 ## Develop

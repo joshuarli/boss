@@ -17,6 +17,8 @@ export type Seen = {entries: List[store.Entry]}
 ## What a kept message returns.
 export type Kept = {seq: Int}
 
+type Stored = {worktree: Str}
+
 ## The name the page is served under.
 export const HOST = "boss.test"
 ## The address of the page.
@@ -195,6 +197,26 @@ export proc launched(root: Path) -> Result[List[Str], Error] {
 export proc report(root: Path, status: Map[Any], number = 0) {
   (root / f"bench/{launched(root)?[number]}.status").write_atomic(json.encode(status)?)
 }
+
+## The session ID that the scripted bridge started for the worker NAME.
+export proc session_of(root: Path, name: Str) -> Result[Str, Error] {
+  for child in fs.children(root / "bench")? {
+    continue unless child.name.ends_with(".session")
+    let info = json.decode(child.path.read_text()?)?.require(Stored)?
+    continue unless info.worktree.ends_with(f"boss-{name}")
+    return Ok(rx"\.session$".replace(child.name, with: ""))
+  }
+  fail f"no worker for {name} started"
+}
+
+## Say what the worker NAME does now.
+export proc report_worker(root: Path, name: Str, status: Map[Any]) {
+  let session = session_of(root, name)?
+  (root / f"bench/{session}.status").write_atomic(json.encode(status)?)
+}
+
+## Say what the scripted model replies in its next turn.
+export proc respond(root: Path, text: Str) { (root / "desk/say").write_atomic(text) }
 
 ## How often the model ran.
 export proc turns(root: Path) -> Result[Int, Error] {

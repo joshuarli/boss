@@ -6,13 +6,15 @@ This is the only plan for this repository and the place to resume work.
 
 Planned 2026-12-25. **Stages 1 and 2 are built and run on the owner's host since 2026-12-26, behind the HTTPS edge.** Next: the owner pairs the phone, then stage 3 starts.
 
-What works: the chat log, pairing, the page, and turns that a fresh Claude Code run answers with Boss's own tools only. Boss starts, answers, steers, stops and closes workers, keeps notes and sets timers. The tests pass on macOS arm64 and Linux x86-64.
+What works: the chat log, pairing, the page, and turns that a fresh Claude Code run answers with Boss's own tools only. Boss starts, answers, steers, stops and closes workers, keeps notes and sets timers. The page can load older entries than the newest 200. A backup restores on a clean directory. The tests pass on macOS arm64 and Linux x86-64.
+
+Stage 4 is built in this repository: the goal scenario passes with a reboot, and a backup restores on a clean directory. What remains for stage 4 is the owner's: deploy it and retire the River Pilot Chief of Staff thread.
 
 What was tried with the real model and the real bridge on the host: a scout answered a question about a repository, and a worker made a change with a test and opened a pull request, which Boss checked and reported. The service was killed seconds after a start, and one worker went on. A kill during a start is covered only by the tests.
 
 What is missing:
 
-- A run on a real iPhone, and access to entries older than the newest 200.
+- A run on a real iPhone.
 - The owner sees an event on the page, but not that Boss keeps failing to handle it. That reaches only the service's log until the owner writes.
 - When a work item breaks through a fault in Boss's own code, a kill at that moment can lose the notice. So can five unclean restarts at the same step.
 

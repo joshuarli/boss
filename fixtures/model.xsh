@@ -1,7 +1,7 @@
 ##! A scripted model. It saves its prompt in DESK and takes DESK/acts, a list of tool calls, starts the server that
 ##! tools.json names, waits while DESK/hold exists, makes the calls and saves what they said. While DESK/late exists, it
-##! starts the server only after the wait. It fails while DESK/fail exists, says QUIET while DESK/quiet does, and
-##! otherwise replies with the last line of the prompt.
+##! starts the server only after the wait. It fails while DESK/fail exists, says QUIET while DESK/quiet does, says
+##! DESK/say when present, and otherwise replies with the last line of the prompt.
 
 use io
 use json
@@ -24,6 +24,11 @@ cli main(desk: Path) {
   let pid = process.current_pid()?
   let calls = json.decode((desk / "acts").read_text() ?? "[]")?.require(List[Act])?
   (desk / "acts").remove()
+  var reply = null
+  if (desk / "say").exists() {
+    reply = (desk / "say").read_text()?
+    (desk / "say").remove()
+  }
   let early = if calls.is_empty() or (desk / "late").exists() { null } else { connect()? }
   (desk / f"prompt-{pid}").write_atomic(prompt)
   (desk / "running").write_atomic(f"{pid}")
@@ -39,5 +44,11 @@ cli main(desk: Path) {
     client.close(connection)
     (desk / f"did-{pid}").write_atomic(said.join("\n"))
   }
-  if (desk / "quiet").exists() { print "QUIET" } else { print f"heard: {prompt.trim().split("\n")[-1]}" }
+  if (desk / "quiet").exists() {
+    print "QUIET"
+  } else if reply != null {
+    print $reply
+  } else {
+    print f"heard: {prompt.trim().split("\n")[-1]}"
+  }
 }
