@@ -17,6 +17,18 @@ proc owner_only(path: Path) {
   if path.is_dir() { for child in fs.children(path)? { owner_only(child.path) } }
 }
 
+proc until_items(place: Path, wanted: List[Str]) {
+  let target = wanted.join(", ")
+  for _ in range(1500) {
+    let visit = gate.enter(place)?
+    let names = [item.name for item in work.items(visit.db)?]
+    gate.leave(visit)
+    return Ok(()) when names == wanted
+    time.sleep(20ms)
+  }
+  fail f"the open work items never became {target}"
+}
+
 pure ended() -> Map[Any] { {
   state: "succeeded", attention: "finished", pending_questions: [], acceptance_claim: "met", commits_since_base: 1,
   changed_paths: ["lid"], last_assistant_text: "The work is done.",
@@ -121,6 +133,7 @@ test a_backup_restores_the_state_on_a_clean_directory { |ctx|
   let owners = [entry for entry in final if entry.kind == .Owner]
   assert started.len() == 1 and closes.len() == 1 and endings.len() == 1 and owners.len() == 1
   assert [entry.answers ?? 0 for entry in final if entry.answers != null] == [1, rung.seq, ended_event.seq]
+  until_items(clean / "state/work.xd", [])
   let last = gate.enter(clean / "state/work.xd")?
   assert work.items(last.db)?.is_empty()
   assert "Check the lid." in [timer.text for timer in work.timers(last.db)?]
@@ -177,6 +190,7 @@ test the_goal_scenario_survives_a_reboot { |ctx|
   assert "Started a worker for lid" in shown and "Started a worker for spout" in shown
   assert "It asks q1: May I cut the spout?" in shown and "Reply yes or no." in shown
   assert "Closed spout: The spout is tight." in shown
+  until_items(root / "state/work.xd", ["lid"])
   let open = gate.enter(root / "state/work.xd")?
   assert [item.name for item in work.items(open.db)?] == ["lid"]
   assert work.items(open.db)?[0].state?.stage == .Waiting
@@ -233,6 +247,7 @@ test the_goal_scenario_survives_a_reboot { |ctx|
     store.Boss,
   ]
   assert [entry.kind for entry in final if entry.kind != .Action] == kinds
+  until_items(root / "state/work.xd", [])
   let last = gate.enter(root / "state/work.xd")?
   assert work.items(last.db)?.is_empty()
   gate.leave(last)
