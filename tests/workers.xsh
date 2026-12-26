@@ -84,11 +84,11 @@ proc interrupted(ctx: TestContext, hold: Str, release_first: Bool) {
   let _ = drive.until_said(again, scene.cookie, .Event, "The worker for lid ended: succeeded.")?
 }
 
-test a_kill_before_the_worker_starts_leaves_one_worker { |ctx| interrupted(ctx, "hold-before", true)? }
+test a_kill_before_the_worker_starts_leaves_one_worker { |ctx| interrupted(ctx, "hold-before", true) }
 
-test a_kill_while_two_starts_race_leaves_one_worker { |ctx| interrupted(ctx, "hold-before", false)? }
+test a_kill_while_two_starts_race_leaves_one_worker { |ctx| interrupted(ctx, "hold-before", false) }
 
-test a_kill_after_the_worker_started_leaves_one_worker { |ctx| interrupted(ctx, "hold-after", true)? }
+test a_kill_after_the_worker_started_leaves_one_worker { |ctx| interrupted(ctx, "hold-after", true) }
 
 test a_question_wakes_boss_and_gets_its_answer { |ctx|
   let root = ctx.temp_root
@@ -105,11 +105,8 @@ test a_question_wakes_boss_and_gets_its_answer { |ctx|
   drive.report(root, ended())
   let _ = drive.until_said(scene.boss, scene.cookie, .Action, "Boss continued the worker for lid:\nTighter.")?
   drive.report(root, ended())
-  for _ in range(500) {
-    break when drive.turns(root)? == 4
-    time.sleep(20ms)
-  }
-  assert drive.turns(root)? == 4, "the same end after another round is news again"
+  # The same end after another round is news again.
+  drive.until_turns(root, 4)
 }
 
 test nothing_new_means_no_model_run { |ctx|
@@ -181,10 +178,7 @@ test notes_and_open_work_reach_the_next_turn { |ctx|
   assert [line for line in said if "\"isError\":true" in line].len() == 2
   assert "2 work items are open" in said[3] and "no repository acme/kettle" in said[5]
   let _ = drive.say(scene.boss, scene.cookie, 2, "How is it?")?
-  for _ in range(500) {
-    break when drive.turns(root)? == 2
-    time.sleep(20ms)
-  }
+  drive.until_turns(root, 2)
   let last = prompt(root)?
   assert "It must not drip." in last and "- lid: Close the lid." in last and "- spout: Close the lid." in last
   assert "# Repositories that workers can use\n\nacme/teapot" in last

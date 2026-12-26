@@ -198,5 +198,14 @@ export proc report(root: Path, status: Map[Any]) {
 
 ## How often the model ran.
 export proc turns(root: Path) -> Result[Int, Error] {
-  Ok(fs.children(root / "desk")? |> where .name.starts_with("prompt-") |> count())
+  Ok(fs.children(root / "desk")? |> where .name.starts_with("turn-") |> count())
+}
+
+## Wait until the model has run COUNT times.
+export proc until_turns(root: Path, count: Int) {
+  for _ in range(1500) {
+    return Ok(()) when turns(root)? == count
+    time.sleep(20ms)
+  }
+  fail f"the model ran {turns(root)?} times, not {count}"
 }

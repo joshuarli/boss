@@ -21,6 +21,7 @@ cli main(desk: Path) {
   if (desk / "acts").exists() { (desk / "acts").remove() }
   (desk / f"prompt-{pid}").write_atomic(prompt)
   (desk / "running").write_atomic(f"{pid}")
+  (desk / f"turn-{pid}").write("")
   while (desk / "hold").exists() { time.sleep(10ms) }
   if (desk / "fail").exists() {
     eprint "out of quota"
