@@ -1,0 +1,13 @@
+#!/bin/sh
+# Assemble the files that a host needs to run this commit, with the pinned xsh for this
+# platform, in a new DIRECTORY. Usage: dev/tree DIRECTORY
+set -eu
+here=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+out=${1:?usage: dev/tree DIRECTORY}
+[ ! -e "$out" ] || { echo "tree: $out exists already" >&2; exit 1; }
+[ -z "$(git -C "$here" status --porcelain)" ] || { echo "tree: commit your changes first" >&2; exit 1; }
+
+tools=$("$here/dev/acquire")
+mkdir -p "$out"
+cp -R "$here/main.xsh" "$here/boss" "$here/web" "$here/LICENSE" "$out"
+cp "$tools/xsh" "$out/xsh"

@@ -20,6 +20,9 @@ listens on loopback only. Put an HTTPS proxy in front of it that keeps the `Host
 reach. The page needs HTTPS, because browsers store the pairing cookie only then. To try it on
 the host itself, `origin = "http://localhost:PORT"` works too.
 
+To install a commit on a host, `dev/tree DIRECTORY` collects its files with the pinned `xsh` for that platform. Run
+`DIRECTORY/xsh DIRECTORY/main.xsh -- serve SETTINGS` under the host's service manager.
+
 | Command | Does |
 | --- | --- |
 | `serve SETTINGS` | Serves the chat and answers messages until it is stopped |
