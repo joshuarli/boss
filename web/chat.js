@@ -27,12 +27,29 @@ function newId() {
   return [h.slice(0, 8), h.slice(8, 12), h.slice(12, 16), h.slice(16, 20), h.slice(20)].join("-");
 }
 
+// An event can carry a long report, so only its first line shows until it is opened.
+function folded(body) {
+  const [head, ...rest] = body.split("\n");
+  const text = document.createElement("details");
+  const line = document.createElement("summary");
+  const more = document.createElement("p");
+  line.textContent = head;
+  more.textContent = rest.join("\n");
+  text.append(line, more);
+  return text;
+}
+
+function plain(body) {
+  const text = document.createElement("p");
+  text.textContent = body;
+  return text;
+}
+
 function bubble(kind, body, note) {
   const item = document.createElement("li");
-  const text = document.createElement("p");
+  const text = (kind === "event" || kind === "action") && body.includes("\n") ? folded(body) : plain(body);
   const foot = document.createElement("time");
   item.className = kind;
-  text.textContent = body;
   foot.className = "note";
   foot.textContent = note;
   item.append(text, foot);
@@ -70,7 +87,8 @@ function draw(entries) {
     if (last !== null && entry.seq <= last) continue;
     last = entry.seq;
     if (entry.kind === "owner") asked = entry.seq;
-    else answered = entry.answers;
+    if (entry.answers !== null) answered = Math.max(answered, entry.answers);
+    if (entry.kind === "quiet") continue;
     outbox = outbox.filter((message) => message.id !== entry.id);
     $("log").append(bubble(entry.kind, entry.body, clock(entry.at)));
   }

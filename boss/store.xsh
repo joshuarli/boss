@@ -1,7 +1,8 @@
 ##! The chat log and the paired devices, in one SQLite file.
 ##!
-##! An owner entry is answered when a later entry names it, or a newer one, in `answers`. What still needs a
-##! reply is therefore read from the log, and a turn that was killed leaves nothing to clean up.
+##! A reply names in `answers` the newest entry it covers. An owner message waits until any reply covers it, and an
+##! event until one that is not a failure does. What still needs a turn is therefore read from the log, and a turn that
+##! was killed leaves nothing to clean up.
 
 use bytes
 use fs
@@ -24,6 +25,20 @@ const STEPS = [
       tries INTEGER NOT NULL DEFAULT 0
     ) STRICT""",
   ],
+  [
+    """CREATE TABLE entry_2 (
+      seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE,
+      kind TEXT NOT NULL CHECK (kind IN ('owner', 'boss', 'failure', 'quiet', 'event', 'action')),
+      body TEXT NOT NULL, at INTEGER NOT NULL, answers INTEGER UNIQUE,
+      CHECK ((kind IN ('owner', 'event', 'action')) = (answers IS NULL))
+    ) STRICT""",
+    "INSERT INTO entry_2 SELECT seq, id, kind, body, at, answers FROM entry ORDER BY seq",
+    "DROP TABLE entry",
+    "ALTER TABLE entry_2 RENAME TO entry",
+    "CREATE TABLE note (name TEXT PRIMARY KEY, body TEXT NOT NULL, at INTEGER NOT NULL) STRICT, WITHOUT ROWID",
+    "CREATE TABLE turn (only INTEGER PRIMARY KEY CHECK (only = 1), number INTEGER NOT NULL) STRICT",
+    "INSERT INTO turn VALUES (1, 0)",
+  ],
 ]
 
 const CODE_LIFE = 600000
@@ -32,11 +47,17 @@ const CODE_TRIES = 5
 ## Entries that one read returns at most.
 export const PAGE = 200
 
-## Who wrote an entry. `Failure` is Boss reporting that a turn did not work.
-export enum Kind: Str { Owner = "owner", Boss = "boss", Failure = "failure" }
+## What an entry is. `Owner` and `Event` need a turn; `Action` only tells what Boss did. A turn ends with a reply:
+## `Boss`, `Quiet` when the owner needs to hear nothing, or `Failure` when it did not work.
+export enum Kind: Str {
+  Owner = "owner", Event = "event", Action = "action", Boss = "boss", Quiet = "quiet", Failure = "failure"
+}
 
-## One line of the chat. `answers` is the owner entry that a reply covers, with every one before it.
+## One line of the chat. `answers` is the newest entry that a reply covers, with every one before it.
 export type Entry = {seq: Int, id: Str, kind: Kind, body: Str, at: Int, answers: Int?}
+
+## Something Boss should remember, under a name.
+export type Note = {name: Str, body: Str, at: Int}
 
 ## Answer to `post`. `Differs` means that the ID already belongs to another text.
 export enum Posted { Kept(Int), Differs }
@@ -66,13 +87,47 @@ export proc post(db: SqliteDb, id: Str, body: Str) -> Result[Posted, Error] {
   Ok(if kept.kind == .Owner and kept.body == body { Kept(kept.seq) } else { Differs })
 }
 
-## Whether an owner entry has no reply yet.
-export proc pending(db: SqliteDb) -> Result[Bool, Error] {
-  Ok(!db.query("""SELECT 1 FROM entry WHERE kind = 'owner'
-    AND seq > (SELECT coalesce(max(answers), 0) FROM entry) LIMIT 1""")?.rows.is_empty())
+## Keep something that happened to a worker or a timer. The same ID again changes nothing.
+export proc record(db: SqliteDb, id: Str, kind: Kind, body: Str) -> Result[Unit, Error] {
+  let _ = db.execute(
+    "INSERT INTO entry (id, kind, body, at) VALUES (?, ?, ?, ?) ON CONFLICT (id) DO NOTHING",
+    [id, f"{kind}", body, time.now()],
+  )?
+  Ok(())
 }
 
-## Reply to every owner entry up to THROUGH. A second reply to the same entry is refused by the schema.
+## The entries that still need a turn, oldest first.
+export proc waiting(db: SqliteDb) -> Result[List[Entry], Error] {
+  Ok(sqlite.rows(db, """SELECT * FROM entry
+    WHERE kind = 'owner' AND seq > (SELECT coalesce(max(answers), 0) FROM entry)
+    OR kind = 'event' AND seq > (SELECT coalesce(max(answers), 0) FROM entry WHERE kind <> 'failure')
+    ORDER BY seq""")?.require()?)
+}
+
+## Begin a turn and end every earlier one. Returns the number that this turn's tools must show.
+export proc begin(db: SqliteDb) -> Result[Int, Error] {
+  Ok(db.query("UPDATE turn SET number = number + 1 RETURNING number")?.rows[0][0].require()?)
+}
+
+## The number of the newest turn.
+export proc current(db: SqliteDb) -> Result[Int, Error] {
+  Ok(db.query("SELECT number FROM turn")?.rows[0][0].require()?)
+}
+
+## Everything Boss remembers, by name.
+export proc notes(db: SqliteDb) -> Result[List[Note], Error] {
+  Ok(sqlite.rows(db, "SELECT * FROM note ORDER BY name")?.require()?)
+}
+
+## Replace the note NAME, or forget it when BODY is empty.
+export proc write_note(db: SqliteDb, name: Str, body: Str) -> Result[Unit, Error] {
+  let _ = if body == "" { db.execute("DELETE FROM note WHERE name = ?", [name])? } else {
+    db.execute("INSERT OR REPLACE INTO note VALUES (?, ?, ?)", [name, body, time.now()])?
+  }
+  Ok(())
+}
+
+## Reply to every waiting entry up to THROUGH. A second reply to the same entry is refused by the schema.
 export proc reply(db: SqliteDb, through: Int, kind: Kind, body: Str) -> Result[Unit, Error] {
   let _ = db.execute(
     "INSERT INTO entry (id, kind, body, at, answers) VALUES (?, ?, ?, ?, ?)",

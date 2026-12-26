@@ -3,6 +3,7 @@
 use boss.config
 use boss.store
 use boss.turn
+use boss.work
 use bytes
 use json
 use net
@@ -13,7 +14,7 @@ const BODY_TIME = 30s
 const SEND_TIME = 30s
 const HOLD = 25000
 const LOOK = 250ms
-const JOBS = 24
+const JOBS = 25
 const BODY_LIMIT = 262144
 
 ## The longest message, in bytes.
@@ -208,7 +209,11 @@ export proc serve(settings: config.Config, pages: Path) -> Result[Unit, Error] {
   let listener = net.listen(settings.address, settings.port)?
   print --flush f"boss: listening on {listener.host}:{listener.port}"
   let _ = [worker for worker in range(JOBS)] |> par-map(jobs: JOBS) { |worker|
-    if worker == 0 { turn.work(settings) } else { attend(site, listener) }
+    match worker {
+      0 => turn.work(settings)
+      1 => work.carry(settings)
+      else => attend(site, listener)
+    }
     worker
   }
   Ok(())

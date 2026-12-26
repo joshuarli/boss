@@ -1,9 +1,11 @@
 #!/bin/sh
-# Download the XSH pair that sources.lock.json pins for this host, verify it, and
-# print the directory holding xsh and xsht. Usage: dev/acquire [DIRECTORY]
+# Download what sources.lock.json pins for this host and verify it: the XSH pair, and the
+# libraries, whose modules go to .work/modules. Print the directory holding xsh and xsht.
+# Usage: dev/acquire [DIRECTORY]
 set -eu
 here=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 root=${1:-"$here/.work/tools"}
+modules="$here/.work/modules"
 
 system=$(uname -s)
 machine=$(uname -m)
@@ -20,37 +22,73 @@ digest() {
 }
 
 # The lock keeps one field per line, with the target last in each input.
-pins=$(awk -F'"' -v target="$target" '
-  $2 == "name" { name = $4 }
-  $2 == "version" { version = $4 }
-  $2 == "sha256" { sha256 = $4 }
-  $2 == "url" { url = $4 }
-  $2 == "target" && $4 == target { sub(/-.*/, "", name); print name, version, sha256, url }
-' "$here/sources.lock.json")
-count=$(printf '%s\n' "$pins" | wc -l | tr -d ' ')
-[ "$count" -eq 2 ] || { echo "acquire: expected two pins for $target" >&2; exit 1; }
+pins() {
+  awk -F'"' -v target="$1" '
+    $2 == "name" { name = $4 }
+    $2 == "version" { version = $4 }
+    $2 == "sha256" { sha256 = $4 }
+    $2 == "url" { url = $4 }
+    $2 == "target" && $4 == target { if (target != "any") sub(/-.*/, "", name); print name, version, sha256, url }
+  ' "$here/sources.lock.json"
+}
 
 partial=
-trap '[ -z "$partial" ] || rm -f "$partial"' EXIT
+staged=
+trap '[ -z "$partial" ] || rm -f "$partial"; [ -z "$staged" ] || rm -rf "$staged"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-while read -r name version sha256 url; do
-  directory="$root/$version"
-  mkdir -p "$directory"
-  if [ -x "$directory/$name" ]; then
-    kept=$(digest "$directory/$name")
-    [ "$kept" != "$sha256" ] || continue
+
+# fetch FILE SHA256 URL
+fetch() {
+  mkdir -p "$(dirname -- "$1")"
+  if [ -f "$1" ]; then
+    kept=$(digest "$1")
+    [ "$kept" != "$2" ] || return 0
   fi
-  partial="$directory/.$name.$$"
-  curl --fail --silent --show-error --location --retry 3 --max-time 600 --output "$partial" "$url"
+  partial="$1.$$"
+  curl --fail --silent --show-error --location --retry 3 --max-time 600 --output "$partial" "$3"
   received=$(digest "$partial")
-  if [ "$received" != "$sha256" ]; then
-    echo "acquire: $url does not match its pinned SHA-256" >&2
+  if [ "$received" != "$2" ]; then
+    echo "acquire: $3 does not match its pinned SHA-256" >&2
     exit 1
   fi
-  chmod 755 "$partial"
-  mv "$partial" "$directory/$name"
+  mv "$partial" "$1"
+}
+
+tools=$(pins "$target")
+count=$(printf '%s\n' "$tools" | wc -l | tr -d ' ')
+[ "$count" -eq 2 ] || { echo "acquire: expected two pins for $target" >&2; exit 1; }
+while read -r name version sha256 url; do
+  directory="$root/$version"
+  fetch "$directory/$name" "$sha256" "$url"
+  chmod 755 "$directory/$name"
 done <<EOF
-$pins
+$tools
 EOF
+
+libraries=$(pins any)
+if [ "$(cat "$modules/pins" 2>/dev/null || true)" != "$libraries" ]; then
+  staged="$modules.$$"
+  mkdir -p "$staged"
+  while read -r name version sha256 url; do
+    archive="$root/sources/$name-$version.tar.gz"
+    fetch "$archive" "$sha256" "$url"
+    case $name in
+      xd) wanted=xd owner=xd ;;
+      xmcp) wanted='mcp mcp.xsh' owner=mcp ;;
+      *) echo "acquire: do not know the modules of $name" >&2; exit 1 ;;
+    esac
+    mkdir "$staged/unpacked"
+    tar -xzf "$archive" -C "$staged/unpacked" --strip-components 1
+    for part in $wanted; do mv "$staged/unpacked/$part" "$staged/$part"; done
+    mv "$staged/unpacked/LICENSE" "$staged/$owner/LICENSE"
+    rm -rf "$staged/unpacked"
+  done <<EOF
+$libraries
+EOF
+  printf '%s\n' "$libraries" > "$staged/pins"
+  rm -rf "$modules"
+  mv "$staged" "$modules"
+  staged=
+fi
 printf '%s\n' "$directory"

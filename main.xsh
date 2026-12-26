@@ -4,6 +4,7 @@
 use boss.config
 use boss.store
 use boss.web
+use boss.work
 use fs
 use process
 
@@ -20,6 +21,8 @@ cli main serve(settings: Path) with {help: "Serve the chat that the SETTINGS fil
     exit 1
   }
   defer { fs.unlock(held) }
+  let _ = store.open(chosen.state)?.close()
+  work.prepare(chosen.state)
   web.serve(chosen, process.script_path()?.resolve()?.parent() / "web")
 }
 

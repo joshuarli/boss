@@ -21,6 +21,8 @@ li { max-width: 88%; align-self: flex-start; }
 li p { white-space: pre-wrap; overflow-wrap: anywhere; }
 li.owner { align-self: flex-end; background: var(--own); color: var(--on-own); border-radius: var(--radius); padding: var(--space-2) var(--space-3); }
 li.failure { color: var(--bad); }
+li.event, li.action { font: var(--text-small); }
+summary { min-height: var(--control); align-content: center; }
 .compose { gap: var(--space-2); align-items: flex-end; padding: var(--space-2) var(--space-4); border-top: 1px solid var(--line); }
 .compose:not([hidden]) { display: flex; }
 .pair { gap: var(--space-3); max-width: 22rem; margin: var(--space-12) auto; padding: 0 var(--space-4); }

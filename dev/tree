@@ -10,5 +10,6 @@ out=${1:?usage: dev/tree DIRECTORY}
 tools=$("$here/dev/acquire")
 mkdir -p "$out"
 # xsh finds the modules from the directory of xsht-config.ini.
-cp -R "$here/xsht-config.ini" "$here/main.xsh" "$here/boss" "$here/web" "$here/LICENSE" "$out"
+cp -R "$here/xsht-config.ini" "$here/main.xsh" "$here/tools.xsh" "$here/boss" "$here/web" "$here/LICENSE" "$out"
+cp -R "$here/.work/modules/xd" "$here/.work/modules/mcp" "$here/.work/modules/mcp.xsh" "$out"
 cp "$tools/xsh" "$out/xsh"

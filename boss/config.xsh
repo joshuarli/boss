@@ -9,11 +9,17 @@ export type Model = {command: List[Str], timeout_seconds: Int}
 ## A read-only command whose output goes into every prompt.
 export type Fact = {name: Str, command: List[Str]}
 
-type Stored = {origin: Str, listen: Str, state: Str, orders: Str, model: Model, facts: List[Fact]?}
+## The worker bridge. `command` runs it, `repositories` are checkouts or directories of checkouts, `most` is how
+## many work items may be open at once, and `look_seconds` is how often Boss looks at a running worker.
+export type Workers = {command: List[Str], repositories: List[Path], most: Int, look_seconds: Int}
 
-## Checked settings. `host` is the name and port that a browser sends for `origin`.
+type StoredWorkers = {command: List[Str], repositories: List[Str], most: Int, look_seconds: Int}
+type Stored = {origin: Str, listen: Str, state: Str, orders: Str, model: Model, workers: StoredWorkers, facts: List[Fact]?}
+
+## Checked settings. `host` is the name and port that a browser sends for `origin`, and `file` is where the settings are.
 export type Config = {
-  origin: Str, host: Str, address: Str, port: Int, state: Path, orders: Path, model: Model, facts: List[Fact],
+  file: Path, origin: Str, host: Str, address: Str, port: Int, state: Path, orders: Path, model: Model, workers: Workers,
+  facts: List[Fact],
 }
 
 ## The settings file cannot be used; the message says why.
@@ -38,12 +44,18 @@ export proc read(file: Path) -> Result[Config, Error] {
   return Err(invalid(f"{file}: listen must be 127.0.0.1:PORT; put an HTTPS proxy in front")) when listen.is_empty() or listen[2] as Int > 65535
   return Err(invalid(f"{file}: model.command is empty")) when stored.model.command.is_empty()
   return Err(invalid(f"{file}: model.timeout_seconds must be positive")) when stored.model.timeout_seconds < 1
+  let workers = stored.workers
+  return Err(invalid(f"{file}: workers.command is empty")) when workers.command.is_empty()
+  return Err(invalid(f"{file}: workers.most and workers.look_seconds must be positive")) when workers.most < 1 or workers.look_seconds < 1
+  let beside = file.resolve()?.parent()
+  let repositories = [located(place, beside)? for place in workers.repositories]
+  for place in repositories { return Err(invalid(f"{file}: {place} does not exist")) unless place.exists() }
   let facts = stored.facts ?? []
   for fact in facts { return Err(invalid(f"{file}: fact {fact.name} has no command")) when fact.command.is_empty() }
-  let beside = file.resolve()?.parent()
   let orders = located(stored.orders, beside)?
   return Err(invalid(f"{file}: orders file {orders} does not exist")) unless orders.exists()
   Ok(Config(
+    file: file.resolve()?,
     origin: stored.origin,
     host: stored.origin.split("://")[1],
     address: listen[1],
@@ -51,6 +63,12 @@ export proc read(file: Path) -> Result[Config, Error] {
     state: located(stored.state, beside)?,
     orders:,
     model: stored.model,
+    workers: Workers(
+      command: workers.command,
+      repositories:,
+      most: workers.most,
+      look_seconds: workers.look_seconds,
+    ),
     facts:,
   ))
 }

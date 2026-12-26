@@ -54,6 +54,24 @@
       "size": 46448872,
       "role": "tool",
       "target": "x86_64-unknown-linux-musl"
+    },
+    {
+      "name": "xd",
+      "version": "eb10324a59bbf181575158c1555092b06ed41222",
+      "sha256": "a1e05e630d0a945596bbae350446104ae7e1b47a5fc9f80245f7571695ed1074",
+      "url": "https://github.com/laputa-systems/xd/archive/eb10324a59bbf181575158c1555092b06ed41222.tar.gz",
+      "size": 143583,
+      "role": "source",
+      "target": "any"
+    },
+    {
+      "name": "xmcp",
+      "version": "4a94fb8fba1ba943d0dd955c3d696d4a2490d46a",
+      "sha256": "75c353eeb8d1e9b76bd896fa112a7da02da8150dca29ebfc487ce10b6a87b0e1",
+      "url": "https://github.com/laputa-systems/xmcp/archive/4a94fb8fba1ba943d0dd955c3d696d4a2490d46a.tar.gz",
+      "size": 115688,
+      "role": "source",
+      "target": "any"
     }
   ]
 }
