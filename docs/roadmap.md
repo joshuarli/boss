@@ -4,9 +4,9 @@ This is the only plan for this repository and the place to resume work.
 
 ## Status
 
-Planned 2026-12-25. **Stages 1 and 2 are built and run on the owner's host since 2026-12-26, behind the HTTPS edge. Stage 3 approvals are built.**
+Planned 2026-12-25. **Stages 1 and 2 are built and run on the owner's host since 2026-12-26, behind the HTTPS edge. Stage 3 approvals are built, and Web Push notifications are built.**
 
-What works: the chat log, pairing, the page, and turns that a fresh Claude Code run answers with Boss's own tools only. Boss starts, answers, steers, stops and closes workers, keeps notes and sets timers. A turn that keeps failing on events leaves one notice on the page until a turn succeeds. A broken work item or a work loop that keeps failing leaves a durable notice that survives a kill or unclean restart. It asks the owner in chat to approve merging a pull request at an exact head commit; the owner approves or denies from a paired device, and Boss merges once at that commit, voids an approval whose pull request moved or closed, and reports the result. The page can load older entries than the newest 200. A backup restores on a clean directory. The tests pass on macOS arm64 and Linux x86-64.
+What works: the chat log, pairing, the page, Web Push notifications to paired devices, and turns that a fresh Claude Code run answers with Boss's own tools only. Boss starts, answers, steers, stops and closes workers, keeps notes and sets timers. A turn that keeps failing on events leaves one notice on the page until a turn succeeds. A broken work item or a work loop that keeps failing leaves a durable notice that survives a kill or unclean restart. It asks the owner in chat to approve merging a pull request at an exact head commit; the owner approves or denies from a paired device, and Boss merges once at that commit, voids an approval whose pull request moved or closed, and reports the result. Boss sends a content-free Web Push message to paired devices when a new `boss`, `failure`, `ask` or `notice` entry appears. The page can load older entries than the newest 200. A backup restores on a clean directory. The tests pass on macOS arm64 and Linux x86-64.
 
 Stage 4 is built in this repository: the goal scenario passes with a reboot, and a backup restores on a clean directory. What remains for stage 4 is the owner's: deploy it and retire the River Pilot Chief of Staff thread.
 
@@ -14,7 +14,7 @@ What was tried with the real model and the real bridge on the host: a scout answ
 
 What is missing:
 
-- Notifying the owner of an approval request with the browser closed, and a real iPhone check of that flow.
+- A real iPhone check of the Web Push notification flow, including an approval request with the browser closed.
 - A run on a real iPhone.
 
 ## Goal
@@ -89,6 +89,8 @@ Tests drive the real service with a scripted model and fixture workers.
 ## Check before the stage that needs it
 
 - Stage 3: XSH can send a web push that an iPhone shows. The push says only that Boss needs the owner and carries no content.
+  Boss now sends it in pure XSH (P-256, ECDSA, ECDH, HKDF, AES-128-GCM, RFC 8188/8291, VAPID per RFC 8292) and tests it
+  against the RFC vectors and a loopback push endpoint; the real iPhone check remains the owner's.
 
 ## Decisions
 

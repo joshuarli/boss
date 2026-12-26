@@ -1,4 +1,4 @@
-##! The chat log and the paired devices, in one SQLite file.
+##! The chat log, the paired devices and the push subscriptions, in one SQLite file.
 ##!
 ##! A reply names in `answers` the newest entry it covers. An owner message waits until any reply covers it, and an
 ##! event until one that is not a failure does. What still needs a turn is therefore read from the log, and a turn that
@@ -69,6 +69,14 @@ const STEPS = [
     "INSERT INTO entry_4 SELECT seq, id, kind, body, at, answers FROM entry ORDER BY seq",
     "DROP TABLE entry",
     "ALTER TABLE entry_4 RENAME TO entry",
+  ],
+  [
+    """CREATE TABLE subscription (
+      endpoint TEXT PRIMARY KEY, device TEXT NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL,
+      since INTEGER NOT NULL
+    ) STRICT, WITHOUT ROWID""",
+    "CREATE TABLE notified (only INTEGER PRIMARY KEY CHECK (only = 1), seq INTEGER NOT NULL) STRICT",
+    "INSERT INTO notified VALUES (1, 0)",
   ],
 ]
 
@@ -224,12 +232,52 @@ export proc paired(db: SqliteDb, token: Str) -> Result[Bool, Error] {
   Ok(!db.query("SELECT 1 FROM device WHERE digest = ?", [digest(token)])?.rows.is_empty())
 }
 
-## Forget every device and the pairing code. Returns how many devices there were.
+## Forget every device, its push subscriptions and the pairing code. Returns how many devices there were.
 export proc unpair(db: SqliteDb) -> Result[Int, Error] {
   db.begin(mode: .Immediate)
   defer { if db.in_transaction() { db.rollback() } }
   let _ = db.execute("DELETE FROM code")?
   let forgotten = db.execute("DELETE FROM device")?
+  let _ = db.execute("DELETE FROM subscription")?
   db.commit()
   Ok(forgotten)
+}
+
+## A Web Push subscription of a paired device.
+export type Subscription = {endpoint: Str, p256dh: Str, auth: Str}
+
+## Keep or replace the subscription ENDPOINT for the device that TOKEN belongs to.
+export proc subscribe(db: SqliteDb, token: Str, endpoint: Str, p256dh: Str, auth: Str) -> Result[Unit, Error] {
+  let _ = db.execute(
+    "INSERT OR REPLACE INTO subscription VALUES (?, ?, ?, ?, ?)",
+    [endpoint, digest(token), p256dh, auth, time.now()],
+  )?
+  Ok(())
+}
+
+## Every push subscription, oldest first.
+export proc subscriptions(db: SqliteDb) -> Result[List[Subscription], Error] {
+  Ok(sqlite.rows(db, "SELECT endpoint, p256dh, auth FROM subscription ORDER BY since, endpoint")?.require()?)
+}
+
+## Forget the push subscription ENDPOINT.
+export proc forget_subscription(db: SqliteDb, endpoint: Str) -> Result[Unit, Error] {
+  let _ = db.execute("DELETE FROM subscription WHERE endpoint = ?", [endpoint])?
+  Ok(())
+}
+
+## The newest entry sequence that Boss has pushed, or 0.
+export proc notified(db: SqliteDb) -> Result[Int, Error] {
+  Ok(db.query("SELECT seq FROM notified WHERE only = 1")?.rows[0][0].require()?)
+}
+
+## Remember the newest entry sequence that Boss has pushed.
+export proc mark_notified(db: SqliteDb, seq: Int) -> Result[Unit, Error] {
+  let _ = db.execute("UPDATE notified SET seq = ? WHERE only = 1", [seq])?
+  Ok(())
+}
+
+## The newest entry that needs the owner: `boss`, `failure`, `ask` or `notice`, whichever the schema allows.
+export proc alerting(db: SqliteDb) -> Result[Int, Error] {
+  Ok(db.query("SELECT coalesce(max(seq), 0) FROM entry WHERE kind IN ('boss', 'failure', 'ask', 'notice')")?.rows[0][0].require()?)
 }

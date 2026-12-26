@@ -10,7 +10,7 @@ body {
   margin: 0 auto; max-width: 44rem; height: 100dvh; display: flex; flex-direction: column; font: var(--text);
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
-header { display: flex; align-items: baseline; gap: var(--space-3); padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--line); }
+header { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-3); padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--line); }
 h1, p, ol { margin: 0; }
 h1 { font: var(--text); font-weight: 700; }
 .note { font: var(--text-small); opacity: .7; }
@@ -39,3 +39,4 @@ button {
 .older { align-self: center; background: transparent; color: var(--own); border: 1px solid var(--line); }
 .code { font: var(--text-code); letter-spacing: .2em; }
 .refused { color: var(--bad); }
+.notify { margin-left: auto; min-height: 2rem; padding: 0 var(--space-3); font: var(--text-small); font-weight: 600; white-space: nowrap; }

@@ -6,7 +6,8 @@ private network. The conversation outlives the browser, the process and the host
 It answers questions about what your status commands report, and it runs work: it starts coding agents through a worker
 bridge, hears when one asks something or ends, checks what it changed, and keeps notes and timers. When a pull request
 is ready it asks you in chat; you approve or deny from a paired device, and Boss merges the approved pull request itself
-at the approved commit. While nothing happens it uses no model. The [roadmap](docs/roadmap.md) tracks what remains.
+at the approved commit. It can notify the paired device with a Web Push message when Boss needs the owner. While nothing
+happens it uses no model. The [roadmap](docs/roadmap.md) tracks what remains.
 
 ## Run it
 
@@ -61,7 +62,28 @@ and `{head}` replaced. `view` prints one JSON object with `state` (`open`, `clos
 merges at `{head}` and exits 0. Without `[merge]`, Boss cannot ask for or perform merges. Only an owner message from a
 paired device can approve; the model's tools and unpaired devices cannot.
 
-Notifying the owner with the browser closed and a real iPhone run are still on the [roadmap](docs/roadmap.md).
+A real iPhone run, including a Web Push notification with the browser closed, is still on the [roadmap](docs/roadmap.md).
+
+## Notifications
+
+Once a device is paired, the page offers **Enable notifications**. The browser asks for permission and subscribes with
+the server's VAPID public key, which the page reads from `GET /push/key`; the page then posts the subscription to Boss.
+On an iPhone or iPad, Safari offers Web Push only to a page added to the Home Screen as a web app and opened from there.
+
+Boss sends a push when a new `boss`, `failure`, `ask` or `notice` entry appears in the chat log, whichever of those kinds
+the schema has. Owner messages, worker events, actions and quiet turns do not push. Each push is a single `aes128gcm`
+record of an empty plaintext, encrypted per RFC 8291 and authorized with VAPID per RFC 8292, so it says only that Boss
+needs the owner and carries no chat content. The service worker `sw.js` shows a fixed notification and opens the page
+when it is tapped. The push service still sees when a device is notified and how long the message is.
+
+Boss keeps the newest pushed entry in the state database, so a restart does not resend old entries. A subscription that
+answers 404 or 410 is forgotten; other failures go to the log and the service keeps running. `boss unpair` forgets every
+paired device and its subscriptions. The VAPID key pair is generated on first start and kept in `vapid.key` inside the
+state directory, readable by its owner alone; copy it with the rest of the state in a backup, and keep its `origin` an
+`https` address because the VAPID token uses it as the contact claim. Boss needs no extra setting for notifications.
+
+The tests use a loopback push endpoint fixture and check the protocol against its RFC vectors, including RFC 8291's
+example body. A check on a real iPhone remains the owner's.
 
 ## Know before you use it
 

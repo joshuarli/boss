@@ -127,9 +127,20 @@ function prepend(entries) {
   showOlder();
 }
 
+let notifyChecked = false;
+
 function show(paired) {
   $("chat").hidden = $("compose").hidden = !paired;
   $("pair").hidden = paired;
+  if (!paired) {
+    $("notify").hidden = true;
+    notifyChecked = false;
+    return;
+  }
+  if (!notifyChecked) {
+    notifyChecked = true;
+    pushOn();
+  }
 }
 
 async function ask(path, options, limit, track = true) {
@@ -242,6 +253,67 @@ $("pair").addEventListener("submit", async (event) => {
     $("refused").textContent = "Boss did not answer. Try again.";
   }
 });
+
+function b64urlBytes(text) {
+  const pad = "=".repeat((4 - (text.length % 4)) % 4);
+  const raw = atob(text.replace(/-/g, "+").replace(/_/g, "/") + pad);
+  return Uint8Array.from(raw, (c) => c.charCodeAt(0));
+}
+
+function canPush() {
+  return window.isSecureContext && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+}
+
+async function pushOn() {
+  if (!canPush()) {
+    $("notify").hidden = true;
+    return;
+  }
+  try {
+    const registration = await navigator.serviceWorker.register("/sw.js");
+    if (Notification.permission === "denied") {
+      $("notify").hidden = true;
+      return;
+    }
+    const current = await registration.pushManager.getSubscription();
+    if (Notification.permission === "granted" && current) {
+      const { status } = await send("/push/subscription", current.toJSON());
+      if (status === 200) {
+        $("notify").hidden = true;
+        return;
+      }
+    }
+    $("notify").hidden = false;
+  } catch {
+    $("notify").hidden = true;
+  }
+}
+
+async function enablePush() {
+  try {
+    const permission = await Notification.requestPermission();
+    if (permission !== "granted") {
+      link("Notifications are off in this browser.");
+      return;
+    }
+    await navigator.serviceWorker.register("/sw.js");
+    const registration = await navigator.serviceWorker.ready;
+    const { status, body } = await ask("/push/key", {}, 10000);
+    if (status !== 200) throw new Error(body.error);
+    let subscription = await registration.pushManager.getSubscription();
+    if (!subscription) {
+      subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64urlBytes(body.key) });
+    }
+    const saved = await send("/push/subscription", subscription.toJSON());
+    if (saved.status !== 200) throw new Error(saved.body.error);
+    $("notify").hidden = true;
+    link("Notifications on.");
+  } catch (problem) {
+    link(problem.message || "Could not enable notifications.");
+  }
+}
+
+$("notify").addEventListener("click", enablePush);
 
 // A phone suspends the page and may leave a dead request behind, so start a new one on return.
 document.addEventListener("visibilitychange", () => {

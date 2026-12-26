@@ -1,6 +1,7 @@
-##! The chat page and its three requests, for the owner's paired devices only.
+##! The chat page and its requests, for the owner's paired devices only.
 
 use boss.config
+use boss.push
 use boss.store
 use boss.turn
 use boss.work
@@ -40,6 +41,8 @@ type Exchange = {method: Method, path: Str, query: Str, headers: Map[Str], body:
 type Answer = {code: Int, media: Str, body: Str, extra: Map[Str]}
 type Pairing = {code: Str}
 type Message = {id: Str, body: Str}
+type Credentials = {p256dh: Str, auth: Str}
+type Offer = {endpoint: Str, keys: Credentials}
 
 error Reject = Status(code: Int, reason: Str) | Gone
 
@@ -152,6 +155,18 @@ proc entries(db: SqliteDb, query: Str) -> Result[Answer, Error] {
   told({entries: found})
 }
 
+proc subscribe(db: SqliteDb, exchange: Exchange, device: Str) -> Result[Answer, Error] {
+  let sent = try { json.decode(exchange.body as Str)?.require(Offer)? } ?? {
+    |_| return Err(reject(400, "expected endpoint and keys"))
+  }
+  return Err(reject(400, "the push endpoint must be https://, or http://127.0.0.1 for tests")) when push.endpoint_origin(sent.endpoint) == null
+  let keys = try { push.check_keys(sent.keys.p256dh, sent.keys.auth)? } ?? {
+    |_| return Err(reject(400, "p256dh must be a P-256 point and auth 16 bytes, both base64url"))
+  }
+  store.subscribe(db, device, sent.endpoint, keys.p256dh, keys.auth)
+  told({subscribed: true})
+}
+
 proc route(site: Site, exchange: Exchange) -> Result[Answer, Error] {
   let headers = exchange.headers
   return Err(reject(403, "wrong host")) when (headers.get("host") ?? "") != site.settings.host
@@ -159,7 +174,10 @@ proc route(site: Site, exchange: Exchange) -> Result[Answer, Error] {
     let asset = site.assets.get(exchange.path)?
     return Ok(Answer(...asset, code: 200, extra: {}))
   }
-  return Err(reject(404, "nothing here")) unless exchange.path in ["/pair", "/entries"]
+  if exchange.method == .Get and exchange.path == "/push/key" {
+    return told({key: push.public_key(site.settings.state)?})
+  }
+  return Err(reject(404, "nothing here")) unless exchange.path in ["/pair", "/entries", "/push/subscription"]
   if exchange.method == .Post {
     return Err(reject(403, "wrong origin")) when (headers.get("origin") ?? "") != site.settings.origin
     return Err(reject(415, "send JSON")) when (headers.get("content-type") ?? "").split(";")[0].trim() != "application/json"
@@ -171,6 +189,10 @@ proc route(site: Site, exchange: Exchange) -> Result[Answer, Error] {
     return pair(db, exchange)
   }
   return Err(reject(401, "this device is not paired")) unless store.paired(db, token(headers))
+  if exchange.path == "/push/subscription" {
+    return Err(reject(405, "use POST")) unless exchange.method == .Post
+    return subscribe(db, exchange, token(headers))
+  }
   match exchange.method {
     Get => entries(db, exchange.query)
     Post => post(site, db, exchange)
@@ -212,7 +234,9 @@ export proc serve(settings: config.Config, pages: Path) -> Result[Unit, Error] {
     "/": Asset(media: "text/html; charset=utf-8", body: (pages / "index.html").read_text()?),
     "/style.css": Asset(media: "text/css; charset=utf-8", body: (pages / "style.css").read_text()?),
     "/chat.js": Asset(media: "text/javascript; charset=utf-8", body: (pages / "chat.js").read_text()?),
+    "/sw.js": Asset(media: "text/javascript; charset=utf-8", body: (pages / "sw.js").read_text()?),
   }
+  push.prepare(settings.state)
   let site = Site(settings:, assets:)
   let listener = net.listen(settings.address, settings.port)?
   print --flush f"boss: listening on {listener.host}:{listener.port}"
@@ -220,6 +244,7 @@ export proc serve(settings: config.Config, pages: Path) -> Result[Unit, Error] {
     match worker {
       0 => turn.work(settings)
       1 => work.carry(settings)
+      2 => push.carry(settings)
       else => attend(site, listener)
     }
     worker
