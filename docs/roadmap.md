@@ -4,9 +4,9 @@ This is the only plan for this repository and the place to resume work.
 
 ## Status
 
-Planned 2026-12-25. **Stage 1 is built and tested on macOS; it is not deployed.** Next: run it on the owner's host behind the HTTPS edge and pair the phone, then start stage 2.
+Planned 2026-12-25. **Stage 1 runs on the owner's host since 2026-12-26, behind the HTTPS edge.** Next: the owner adds the DNS record and pairs the phone, then stage 2 starts.
 
-What stage 1 has: the chat log, pairing, the page, and turns that a fresh Claude Code run answers without tools. What it does not have yet: a run on Linux, a run on a real iPhone, and access to entries older than the newest 200.
+What stage 1 has: the chat log, pairing, the page, and turns that a fresh Claude Code run answers without tools. The tests pass on macOS arm64 and Linux x86-64. On the host, a killed service came back and the open page went on by itself, and a backup was restored. What it does not have yet: a run on a real iPhone, and access to entries older than the newest 200.
 
 ## Goal
 
@@ -50,6 +50,7 @@ One XSH service, supervised by the host's init system, listening on loopback beh
 - **Chat log.** An append-only SQLite table holds every message, worker event, approval request and decision, in order. A message is committed before it is acknowledged, and its ID comes from the browser, so a retry cannot post it twice.
 - **Page.** Static HTML, CSS and a little JavaScript. It asks for everything after the last entry it has, and the server holds the request until there is something. The page keeps no state that matters.
 - **Turns.** Each wake starts a fresh model session. Its prompt is built from the standing orders, open work items, the project's notes, recent chat and the new events. The conversation is not the memory. Turns run one at a time, with owner messages first.
+- **Prompt order (stage 5).** What stays the same goes first: orders, rules, then the conversation. Facts and the time go last, because a change ends what the provider can reuse. Claude Code marks no reusable part inside one message, so the order does not matter before. Turns still share no session: a turn that needs nothing from the one before it can be killed and run again.
 - **Wakes.** An owner message, a timer, or `subagent-bridge campaign wait`, which waits for a worker without using a model.
 - **Work items (from stage 2).** Each is one xd task, from the worker's start through review and approval to merge. A project is its work items and notes, not a standing agent.
 - **Facts.** The owner's configuration names read-only commands. Boss runs them before each turn and puts their output in the prompt.
@@ -72,7 +73,7 @@ Each stage ends with something usable.
 | 2. Workers | Have Boss run work | Killing the service while it starts a worker leaves exactly one worker. A finished or blocked worker wakes Boss. An idle hour makes no model call. |
 | 3. Approvals | Approve merges and get notified with the browser closed | A changed pull request voids its approval. A repeated approval merges once. |
 | 4. Takeover | Hand over a real campaign | The scenario under Goal passes, including the reboot. A backup restores on a clean directory. The River Pilot Chief of Staff thread is retired. |
-| 5. XFX | Run Boss on XFX | The tests of stages 1 to 4 pass with XFX, and the first model runner is removed. Needs owner approval for live XFX model calls. |
+| 5. XFX | Run Boss on XFX | The tests of stages 1 to 4 pass with XFX, and the first model runner is removed. XFX's usage counts show that a later turn reads the unchanged start of its prompt from the provider's cache. Needs owner approval for live XFX model calls. |
 
 Tests drive the real service with a scripted model and fixture workers.
 
@@ -88,6 +89,10 @@ Settled by the owner on 2026-12-25:
 1. **Public and generic.** Everything about one owner is configuration.
 2. **First model runner.** Claude Code, limited to Boss's own tools, runs stages 1 to 4. XFX replaces it at stage 5, so stage 1 does not wait for live XFX model calls.
 3. **Rules in usr.** The XFX and XD campaign's "no new daemon, coordinator" and the decision of 2026-12-23 against a session daemon get an exception that names boss.
+
+Settled on 2026-12-26:
+
+4. **xd in production.** Boss may use xd for work items from stage 2, as xd's roadmap requires the owner to approve. Boss builds no worker lifecycle of its own.
 
 Open:
 
