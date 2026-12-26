@@ -26,8 +26,10 @@ cli main serve(settings: Path) with {help: "Serve the chat that the SETTINGS fil
   web.serve(chosen, process.script_path()?.resolve()?.parent() / "web")
 }
 
-cli main pair(settings: Path) with {help: "Print a code that pairs one device. It works once, for ten minutes."} {
-  let db = store.open(config.read(settings)?.state)?
+cli main pair(settings: Path) with {help: "Print the page address and a code that pairs one device. It works once, for ten minutes."} {
+  let chosen = config.read(settings)?
+  let db = store.open(chosen.state)?
+  print $chosen.origin
   print (store.offer(db)?)
 }
 

@@ -14,14 +14,13 @@ it uses no model. It cannot merge anything; approvals and notifications are the 
 export PATH="$(dev/acquire):$PATH"
 cp boss.example.toml ~/.config/boss/boss.toml    # then change every value, and write orders.md beside it
 xsh main.xsh -- serve ~/.config/boss/boss.toml
-xsh main.xsh -- pair ~/.config/boss/boss.toml    # prints a code for the page
+xsh main.xsh -- pair ~/.config/boss/boss.toml    # prints the page address and a code for the page
 ```
 
 `dev/acquire` downloads the XSH release and the two libraries that [sources.lock.json](sources.lock.json) pins, and checks
-their digests. Boss
-listens on loopback only. Put an HTTPS proxy in front of it that keeps the `Host` header, on a network only you can
-reach. The page needs HTTPS, because browsers store the pairing cookie only then. To try it on
-the host itself, `origin = "http://localhost:PORT"` works too.
+their digests. Boss listens on loopback only. Put an HTTPS proxy in front of it that keeps the `Host` header, on a network
+only you can reach. The page needs HTTPS, because browsers store the pairing cookie only then. To try it on the host
+itself, `origin = "http://localhost:PORT"` works too.
 
 To install a commit on a host, `dev/tree DIRECTORY` collects its files with the pinned `xsh` for that platform. Run
 `DIRECTORY/xsh DIRECTORY/main.xsh -- serve SETTINGS` under the host's service manager.
@@ -29,7 +28,7 @@ To install a commit on a host, `dev/tree DIRECTORY` collects its files with the 
 | Command | Does |
 | --- | --- |
 | `serve SETTINGS` | Serves the chat and answers messages until it is stopped |
-| `pair SETTINGS` | Prints a code that pairs one device, once, within ten minutes |
+| `pair SETTINGS` | Prints the page address and a code that pairs one device, once, within ten minutes |
 | `unpair SETTINGS` | Forgets every device, for example after losing a phone |
 
 ## Workers

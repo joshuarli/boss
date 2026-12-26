@@ -107,11 +107,14 @@ export proc ask(running: Running, method: Str, path: Str, cookie = "", body = ""
   Ok(Reply(status: got.status, text: got.body as Str, cookie: set))
 }
 
-## Ask for a pairing code.
-export proc code(xsh: Path, root: Path) -> Result[Str, Error] {
+## The lines that `pair` prints: the address of the page and a code.
+export proc pair(xsh: Path, root: Path) -> Result[List[Str], Error] {
   let file = root / "boss.toml"
-  Ok(run.text $xsh main.xsh -- pair $file ?.trim())
+  Ok(run.text $xsh main.xsh -- pair $file ?.trim().split("\n"))
 }
+
+## Ask for a pairing code.
+export proc code(xsh: Path, root: Path) -> Result[Str, Error] { Ok(pair(xsh, root)?[1]) }
 
 ## Pair a device and return its cookie.
 export proc join(xsh: Path, root: Path, running: Running) -> Result[Str, Error] {

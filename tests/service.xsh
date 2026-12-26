@@ -7,6 +7,15 @@ use json
 use process
 use time
 
+test pair_prints_the_page_address_before_the_code { |ctx|
+  let root = ctx.temp_root
+  let _ = drive.settings(ctx.xsh_bin, root)?
+  let lines = drive.pair(ctx.xsh_bin, root)?
+  assert lines.len() == 2, "expected the page address and the code on separate lines"
+  assert lines[0] == drive.ORIGIN, f"first line was {lines[0]}"
+  assert rx"^[0-9a-f]{8}$".matches(lines[1]), f"second line was {lines[1]}"
+}
+
 test a_stranger_gets_the_page_and_nothing_else { |ctx|
   let root = ctx.temp_root
   let _ = drive.settings(ctx.xsh_bin, root)?

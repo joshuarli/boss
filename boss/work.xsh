@@ -155,6 +155,7 @@ proc perform(settings: config.Config, db: SqliteDb, effect: runtime.Effect) -> R
     }
     "leave" => {
       let kept = bridge.leave(settings.workers, told.lane)?
+      desk(settings, effect.task).remove()
       let rest = if kept == null { "Its worktree is removed" } else { f"Its worktree {told.lane.worktree} stays, because {kept}" }
       Ok(f"Closed {effect.task}: {told.text}\n{rest}. Branch: {told.lane.branch}.")
     }
