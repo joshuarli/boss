@@ -7,6 +7,7 @@ use boss.store
 use boss.work
 use bytes
 use env
+use hash
 use json
 use process
 use time
@@ -66,6 +67,7 @@ proc line(entry: store.Entry) -> Result[Str, Error] {
     store.Quiet => "You (to yourself)"
     store.Ask => "You asked"
     store.Event => "Event"
+    store.Notice => "Notice"
     else => "System"
   }
   Ok(f"[{time.format_ms(entry.at, "%Y-%m-%d %H:%M", utc: true)?} UTC] {who}: {inset(entry.body)}")
@@ -198,6 +200,7 @@ proc attend(settings: config.Config) {
         delay = FIRST_DELAY
         again = 0
         let quiet = text == QUIET and asked.is_empty()
+        store.forget(db, "turn/")
         store.reply(db, fresh[-1].seq, if quiet { .Quiet } else { .Boss }, if quiet { "" } else { text })
       }
       Err(problem) => {
@@ -206,7 +209,11 @@ proc attend(settings: config.Config) {
         let _ = store.begin(db)?
         again = time.now() + delay
         delay = if delay * 2 > LAST_DELAY { LAST_DELAY } else { delay * 2 }
-        if !asked.is_empty() {
+        if asked.is_empty() {
+          let digest = hash.sha256(bytes.from_text(problem.message)).hex()[..16]
+          store.record(db, f"turn/{digest}", .Notice, clipped(f"Boss keeps failing to handle events: {problem.message}", 500))
+        } else {
+          store.forget(db, "turn/")
           store.reply(db, asked[-1], .Failure, f"I could not answer: {problem.message}. Send another message to try again.")
         }
       }

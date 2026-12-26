@@ -59,6 +59,17 @@ const STEPS = [
     "CREATE TABLE approval_cursor (only INTEGER PRIMARY KEY CHECK (only = 1), after INTEGER NOT NULL) STRICT",
     "INSERT INTO approval_cursor SELECT 1, coalesce(max(seq), 0) FROM entry",
   ],
+  [
+    """CREATE TABLE entry_4 (
+      seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE,
+      kind TEXT NOT NULL CHECK (kind IN ('owner', 'boss', 'failure', 'quiet', 'event', 'action', 'ask', 'notice')),
+      body TEXT NOT NULL, at INTEGER NOT NULL, answers INTEGER UNIQUE,
+      CHECK ((kind IN ('owner', 'event', 'action', 'ask', 'notice')) = (answers IS NULL))
+    ) STRICT""",
+    "INSERT INTO entry_4 SELECT seq, id, kind, body, at, answers FROM entry ORDER BY seq",
+    "DROP TABLE entry",
+    "ALTER TABLE entry_4 RENAME TO entry",
+  ],
 ]
 
 const CODE_LIFE = 600000
@@ -67,11 +78,11 @@ const CODE_TRIES = 5
 ## Entries that one read returns at most.
 export const PAGE = 200
 
-## What an entry is. `Owner` and `Event` need a turn; `Action` only tells what Boss did and `Ask` asks the owner for a
-## decision. A turn ends with a reply: `Boss`, `Quiet` when the owner needs to hear nothing, or `Failure` when it did not
-## work.
+## What an entry is. `Owner` and `Event` need a turn; `Action` and `Notice` only tell what Boss did or that it keeps
+## failing, and `Ask` asks the owner for a decision. A turn ends with a reply: `Boss`, `Quiet` when the owner needs to
+## hear nothing, or `Failure` when it did not work.
 export enum Kind: Str {
-  Owner = "owner", Event = "event", Action = "action", Ask = "ask", Boss = "boss", Quiet = "quiet",
+  Owner = "owner", Event = "event", Action = "action", Ask = "ask", Notice = "notice", Boss = "boss", Quiet = "quiet",
   Failure = "failure"
 }
 
@@ -115,6 +126,12 @@ export proc record(db: SqliteDb, id: Str, kind: Kind, body: Str) -> Result[Unit,
     "INSERT INTO entry (id, kind, body, at) VALUES (?, ?, ?, ?) ON CONFLICT (id) DO NOTHING",
     [id, f"{kind}", body, time.now()],
   )?
+  Ok(())
+}
+
+## Remove the notices whose ID begins with PREFIX.
+export proc forget(db: SqliteDb, prefix: Str) -> Result[Unit, Error] {
+  let _ = db.execute("DELETE FROM entry WHERE kind = 'notice' AND substr(id, 1, length(?)) = ?", [prefix, prefix])?
   Ok(())
 }
 

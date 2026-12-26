@@ -238,7 +238,7 @@ proc decide_doubts(settings: config.Config, db: SqliteDb, owner: runtime.Owner) 
 
 proc commit(owner: runtime.Owner, db: SqliteDb, view: runtime.View, move: model.Move, now: Int) -> Result[Unit, Error] {
   match runtime.commit(owner, view, model.Step(children: [], move:), now) {
-    Ok(.Broke(_, why)) => store.record(db, f"broke-{owner.identity}-{view.id}", .Event, f"The work item {view.id} broke and is closed: {why}")
+    Ok(.Broke(_, why)) => store.record(db, f"broke-{owner.identity}-{view.id}", .Notice, broke(view.kind, view.id, why))
     Ok(_) => Ok(())
     Err(model.XdError.Stale {..}) => Ok(())
     Err(failure) => Err(failure)
@@ -269,6 +269,53 @@ pure said(value: Any) -> Str {
 
 pure mark(status: bridge.Report) -> Str {
   [status.state, @[question.id for question in status.pending_questions]].join(" ")
+}
+
+pure broke(kind: Str, id: Str, why: Str) -> Str {
+  let what = if kind == WORK { "work item" } else if kind == TIMER { "timer" } else { kind }
+  f"The {what} {id} broke and is closed: {clipped(why, 500)}"
+}
+
+enum Fault: Str { Refused = "refused", RestartLimit = "restart-limit" }
+
+type FaultRecord = {reason: Fault, detail: Str?}
+
+pure fault_reason(value: Str?) -> Str {
+  if let stored = value {
+    if let Ok(decoded) = json.decode(stored) {
+      if let Ok(record) = decoded.require(FaultRecord) {
+        let detail = said(record.detail)
+        match record.reason {
+          RestartLimit => return "Boss stopped uncleanly too many times at the same step"
+          Refused => return if detail == "" { "refused" } else { f"refused: {detail}" }
+        }
+      }
+    }
+    return stored
+  }
+  "its outcome is not known"
+}
+
+# Derive the fault notices that xd remembers even when Boss died before writing one.
+proc sweep(owner: runtime.Owner, db: SqliteDb) {
+  var after = ""
+  loop {
+    let page = runtime.list(owner.db, after:, finished: true)?
+    return Ok(()) when page.is_empty()
+    for row in page {
+      if row.owner == null and row.verdict == .Faulted {
+        let _ = store.record(db, f"broke-{owner.identity}-{row.id}", .Notice, broke(row.kind, row.id, fault_reason(row.value)))?
+      }
+    }
+    after = page[-1].id
+  }
+}
+
+proc loop_failed(settings: config.Config, why: Str) {
+  let db = store.open(settings.state)?
+  defer { let _ = db.close() }
+  let digest = hash.sha256(bytes.from_text(why)).hex()[..16]
+  store.record(db, f"loop/{digest}", .Notice, clipped(f"The work loop keeps failing: {why}", 500))
 }
 
 # Look at the worker of ITEM, and pass on what is new.
@@ -323,6 +370,8 @@ proc attend(settings: config.Config) {
   defer { let _ = gate.shut(door) }
   let pause = settings.workers.look_seconds * 1000
   var due = 0
+  var clear = true
+  let _ = sweep(owner, db)?
   loop {
     let now = time.now()
     match runtime.next(owner, now)? {
@@ -341,6 +390,7 @@ proc attend(settings: config.Config) {
         # When no worker can move this sleeps until a timer ends or a visitor comes.
         if !approvals.sync(db, owner) {
           if now >= due {
+            let _ = sweep(owner, db)?
             let seen = look(settings, db, owner)?
             due = now + pause
             if !seen.news { gate.park(door, sooner(next, if seen.running { due } else { null }), now) }
@@ -349,6 +399,10 @@ proc attend(settings: config.Config) {
           }
         }
       }
+    }
+    if clear {
+      store.forget(db, "loop/")
+      clear = false
     }
   }
 }
@@ -360,7 +414,11 @@ pure sooner(one: Int?, other: Int?) -> Int? {
 }
 
 ## Make the store, so that a turn can visit it before its owner is there. Call it before `carry`.
-export proc prepare(state: Path) -> Result[Unit, Error] { runtime.close(runtime.open(place(state), KINDS)?) }
+export proc prepare(state: Path) -> Result[Unit, Error] {
+  let db = runtime.connect(place(state), create: true)?
+  db.close()
+  Ok(())
+}
 
 ## Wake the work loop after the chat log changed, so that it reads an owner decision without waiting for a timer.
 export proc poke(state: Path) -> Result[Unit, Error] {
@@ -371,7 +429,10 @@ export proc poke(state: Path) -> Result[Unit, Error] {
 ## Carry out work items and timers for as long as the process lives. Exactly one of these may run on a store.
 export proc carry(settings: config.Config) -> Result[Unit, Error] {
   loop {
-    if let Err(problem) = try { attend(settings)? } { eprint --flush f"boss: the work loop failed: {problem.message}" }
+    if let Err(problem) = try { attend(settings)? } {
+      eprint --flush f"boss: the work loop failed: {problem.message}"
+      let _ = try { loop_failed(settings, problem.message)? }
+    }
     time.sleep(AGAIN)
   }
 }

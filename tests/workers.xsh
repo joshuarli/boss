@@ -8,6 +8,8 @@ use json
 use process
 use time
 use xd.gate
+use xd.model
+use xd.runtime
 
 pure ended() -> Map[Any] { {
   state: "succeeded", attention: "finished", pending_questions: [], acceptance_claim: "met", commits_since_base: 1,
@@ -27,6 +29,28 @@ proc open(ctx: TestContext) -> Result[Scene, Error] {
 proc prompt(root: Path) -> Result[Str, Error] {
   let turn = (root / "desk/running").read_text()?
   (root / f"desk/prompt-{turn}").read_text()
+}
+
+proc wait_stage(root: Path, name: Str, stage: Str) {
+  let db = runtime.connect(root / "state/work.xd")?
+  defer { let _ = db.close() }
+  let wanted = f"\"stage\":\"{stage}\""
+  for _ in range(1500) {
+    let row = runtime.inspect(db, name)?
+    return Ok(()) when row != null and wanted in (row.checkpoint ?? "")
+    time.sleep(20ms)
+  }
+  fail f"{name} never reached {stage}"
+}
+
+proc start_lid(ctx: TestContext) -> Result[Scene, Error] {
+  let root = ctx.temp_root
+  let scene = open(ctx)?
+  drive.act(root, [drive.opening("lid")])
+  let _ = drive.say(scene.boss, scene.cookie, 1, "Close the lid.")?
+  let _ = drive.until_said(scene.boss, scene.cookie, .Action, "Started a worker for lid")?
+  wait_stage(root, "lid", "waiting")
+  Ok(scene)
 }
 
 test a_worker_runs_until_boss_closes_its_work { |ctx|
@@ -358,4 +382,147 @@ test an_event_outlives_a_failed_turn { |ctx|
   }
   let fresh = prompt(root)?.split("# New messages and events")[1]
   assert "The worker for lid ended" in fresh and "Again?" in fresh and "Well?" not in fresh
+}
+
+test an_event_failure_notice_is_deduplicated_and_cleared { |ctx|
+  let root = ctx.temp_root
+  let scene = start_lid(ctx)?
+  (root / "desk/fail").write("")
+  drive.report(root, ended())
+  drive.until_text(root / "err", "a turn failed")
+  let notice = drive.until_said(scene.boss, scene.cookie, .Notice, "keeps failing")?
+  assert "out of quota" in notice.body and notice.answers == null
+  let before = drive.turns(root)?
+  process.kill(scene.boss.process.pid, "KILL")
+  let _ = wait scene.boss.process
+  var boss = drive.start(ctx.xsh_bin, root)?
+  for _ in range(1500) {
+    break when drive.turns(root)? > before
+    time.sleep(20ms)
+  }
+  time.sleep(300ms)
+  let repeated = [entry for entry in drive.log(boss, scene.cookie)? if entry.kind == .Notice]
+  assert repeated.len() == 1 and repeated[0].seq == notice.seq, json.encode(repeated)?
+  (root / "desk/fail").remove()
+  process.kill(boss.process.pid, "KILL")
+  let _ = wait boss.process
+  boss = drive.start(ctx.xsh_bin, root)?
+  for _ in range(1500) {
+    let seen = drive.log(boss, scene.cookie)?
+    break when [entry for entry in seen if entry.kind == .Notice].is_empty() and
+      [entry for entry in seen if entry.kind == .Boss].len() >= 1
+    time.sleep(20ms)
+  }
+  assert [entry for entry in drive.log(boss, scene.cookie)? if entry.kind == .Notice].is_empty()
+  (root / "desk/fail").write("")
+  drive.report(root, {state: "running", attention: "needs_attention", pending_questions: [{id: "q1", body: "Which way?"}]})
+  let second = drive.until_said(boss, scene.cookie, .Notice, "keeps failing")?
+  assert second.seq != notice.seq
+  let asked = drive.say(boss, scene.cookie, 2, "Well?")?
+  let seq = json.decode(asked.text)?.require(drive.Kept)?.seq
+  let failed = drive.until_answered(boss, scene.cookie, seq)?[-1]
+  assert failed.kind == .Failure and "out of quota" in failed.body
+  time.sleep(300ms)
+  assert [entry for entry in drive.log(boss, scene.cookie)? if entry.kind == .Notice].is_empty()
+}
+
+test a_broken_work_item_is_noticed_after_a_kill_before_the_notice { |ctx|
+  let root = ctx.temp_root
+  let scene = start_lid(ctx)?
+  process.kill(scene.boss.process.pid, "KILL")
+  let _ = wait scene.boss.process
+  let visit = gate.enter(root / "state/work.xd")?
+  work.instruct(visit.db, "lid", .Tell, null, "x".repeat(65460)?)
+  gate.leave(visit)
+  let held = store.open(root / "state")?
+  held.begin(mode: .Immediate)
+  let again = drive.start(ctx.xsh_bin, root)?
+  let xd = runtime.connect(root / "state/work.xd")?
+  var faulted = false
+  for _ in range(1500) {
+    let row = runtime.inspect(xd, "lid")?
+    if row != null and row.verdict == .Faulted { faulted = true; break }
+    time.sleep(20ms)
+  }
+  xd.close()
+  assert faulted, "the work item did not break"
+  process.kill(again.process.pid, "KILL")
+  let _ = wait again.process
+  held.rollback()
+  held.close()
+  let later = drive.start(ctx.xsh_bin, root)?
+  let notice = drive.until_said(later, scene.cookie, .Notice, "lid")?
+  assert "broke" in notice.body and notice.answers == null
+  time.sleep(1000ms)
+  let notices = [entry for entry in drive.log(later, scene.cookie)? if entry.kind == .Notice and "lid" in entry.body]
+  assert notices.len() == 1 and notices[0].seq == notice.seq
+}
+
+test five_unclean_restarts_at_one_step_still_notice_once { |ctx|
+  let root = ctx.temp_root
+  let scene = start_lid(ctx)?
+  process.kill(scene.boss.process.pid, "KILL")
+  let _ = wait scene.boss.process
+  let visit = gate.enter(root / "state/work.xd")?
+  work.instruct(visit.db, "lid", .Tell, null, "Tighter.")
+  let _ = visit.db.execute("UPDATE task SET restarts = 5 WHERE id = ?", ["lid"])?
+  gate.leave(visit)
+  let again = drive.start(ctx.xsh_bin, root)?
+  let notice = drive.until_said(again, scene.cookie, .Notice, "stopped uncleanly")?
+  assert "lid" in notice.body and notice.answers == null
+  assert [entry for entry in drive.log(again, scene.cookie)? if entry.kind == .Notice].len() == 1
+  process.kill(again.process.pid, "KILL")
+  let _ = wait again.process
+  let later = drive.start(ctx.xsh_bin, root)?
+  time.sleep(1000ms)
+  let notices = [entry for entry in drive.log(later, scene.cookie)? if entry.kind == .Notice]
+  assert notices.len() == 1 and notices[0].seq == notice.seq
+}
+
+test a_kill_at_the_notice_moment_loses_and_duplicates_nothing { |ctx|
+  let root = ctx.temp_root
+  let scene = start_lid(ctx)?
+  process.kill(scene.boss.process.pid, "KILL")
+  let _ = wait scene.boss.process
+  let visit = gate.enter(root / "state/work.xd")?
+  work.instruct(visit.db, "lid", .Tell, null, "x".repeat(65460)?)
+  gate.leave(visit)
+  let again = drive.start(ctx.xsh_bin, root)?
+  let notice = drive.until_said(again, scene.cookie, .Notice, "lid")?
+  assert "broke" in notice.body and notice.answers == null
+  process.kill(again.process.pid, "KILL")
+  let _ = wait again.process
+  let later = drive.start(ctx.xsh_bin, root)?
+  time.sleep(1000ms)
+  let notices = [entry for entry in drive.log(later, scene.cookie)? if entry.kind == .Notice and "lid" in entry.body]
+  assert notices.len() == 1 and notices[0].seq == notice.seq and notices[0].body == notice.body
+}
+
+test a_work_loop_that_keeps_failing_leaves_a_notice_until_it_recovers { |ctx|
+  let root = ctx.temp_root
+  let scene = start_lid(ctx)?
+  process.kill(scene.boss.process.pid, "KILL")
+  let _ = wait scene.boss.process
+  let visit = gate.enter(root / "state/work.xd")?
+  let original = runtime.inspect(visit.db, "lid")?.require(runtime.Row).input
+  let _ = visit.db.execute("UPDATE task SET input = ? WHERE id = ?", ["not json", "lid"])?
+  let _ = runtime.signal(visit.db, "lid", "word.0", work.Word(act: .Tell, mark: null, question: null, text: "go"), time.now())?
+  gate.leave(visit)
+  let again = drive.start(ctx.xsh_bin, root)?
+  let notice = drive.until_said(again, scene.cookie, .Notice, "work loop keeps failing")?
+  assert notice.answers == null
+  for _ in range(1000) {
+    break when (root / "err").read_text()?.split("the work loop failed").len() >= 3
+    time.sleep(20ms)
+  }
+  let notices = [entry for entry in drive.log(again, scene.cookie)? if entry.kind == .Notice]
+  assert notices.len() == 1 and notices[0].seq == notice.seq
+  let fix = gate.enter(root / "state/work.xd")?
+  let _ = fix.db.execute("UPDATE task SET input = ? WHERE id = ?", [original, "lid"])?
+  gate.leave(fix)
+  for _ in range(2000) {
+    break when [entry for entry in drive.log(again, scene.cookie)? if entry.kind == .Notice].is_empty()
+    time.sleep(20ms)
+  }
+  assert [entry for entry in drive.log(again, scene.cookie)? if entry.kind == .Notice].is_empty()
 }
