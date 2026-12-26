@@ -14,8 +14,7 @@ cli main() with {name: "boss", help: "A permanent Chief of Staff in one text cha
 
 cli main serve(settings: Path) with {help: "Serve the chat that the SETTINGS file describes."} {
   let chosen = config.read(settings)?
-  let db = store.open(chosen.state)?
-  db.close()
+  store.prepare(chosen.state)
   let held = fs.lock(chosen.state / "lock", nonblocking: true, mode: 0o600) ?? {
     eprint f"boss: another boss uses {chosen.state}: {.message}"
     exit 1

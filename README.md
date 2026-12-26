@@ -17,7 +17,8 @@ xsh main.xsh -- pair ~/.config/boss/boss.toml    # prints a code for the page
 
 `dev/acquire` downloads the XSH release that [sources.lock.json](sources.lock.json) pins and checks its digest. Boss
 listens on loopback only. Put an HTTPS proxy in front of it that keeps the `Host` header, on a network only you can
-reach. The page needs HTTPS, because browsers store the pairing cookie only then.
+reach. The page needs HTTPS, because browsers store the pairing cookie only then. To try it on
+the host itself, `origin = "http://localhost:PORT"` works too.
 
 | Command | Does |
 | --- | --- |

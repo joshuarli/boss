@@ -32,10 +32,10 @@ export proc read(file: Path) -> Result[Config, Error] {
   let stored = toml.read(file)?.require_exact(Stored) ?? {
     return Err(invalid(f"{file}: {.message}"))
   }
-  let origin = rx"^https?://([a-z0-9.-]+(:[0-9]+)?)$".captures(stored.origin)
-  return Err(invalid(f"{file}: origin must look like https://boss.example.net")) when origin.is_empty()
+  let origin = rx"^(https://[a-z0-9.-]+|http://localhost)(:[0-9]+)?$".captures(stored.origin)
+  return Err(invalid(f"{file}: origin must look like https://boss.example.net, or http://localhost:PORT to try it on the host")) when origin.is_empty()
   let listen = rx"^(127\.0\.0\.1):([0-9]{1,5})$".captures(stored.listen)
-  return Err(invalid(f"{file}: listen must be 127.0.0.1:PORT; put an HTTPS proxy in front")) when listen.is_empty()
+  return Err(invalid(f"{file}: listen must be 127.0.0.1:PORT; put an HTTPS proxy in front")) when listen.is_empty() or listen[2] as Int > 65535
   return Err(invalid(f"{file}: model.command is empty")) when stored.model.command.is_empty()
   return Err(invalid(f"{file}: model.timeout_seconds must be positive")) when stored.model.timeout_seconds < 1
   let facts = stored.facts ?? []
@@ -45,7 +45,7 @@ export proc read(file: Path) -> Result[Config, Error] {
   return Err(invalid(f"{file}: orders file {orders} does not exist")) unless orders.exists()
   Ok(Config(
     origin: stored.origin,
-    host: origin[1],
+    host: stored.origin.split("://")[1],
     address: listen[1],
     port: listen[2] as Int,
     state: located(stored.state, beside)?,

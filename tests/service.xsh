@@ -131,6 +131,8 @@ test a_stranger_gets_the_page_and_nothing_else { |ctx|
   assert say(boss, "", 1, "hello")?.status == 401
   assert ask(boss, "GET", "/", host: "evil.example")?.status == 403
   assert ask(boss, "GET", "/../main.xsh")?.status == 404
+  assert ask(boss, "GET", "/pair")?.status == 405
+  assert ask(boss, "PUT", "/entries")?.status == 405
   let good = code(ctx.xsh_bin, root)?
   assert ask(boss, "POST", "/pair", body: json.encode({code: good})?, origin: "https://evil.example")?.status == 403
   for _ in range(5) { assert ask(boss, "POST", "/pair", body: "{\"code\":\"wrong\"}")?.status == 403 }
@@ -229,6 +231,26 @@ test a_killed_turn_runs_again_and_replies_once { |ctx|
   assert log(again, cookie)?.len() == 2
 }
 
+test a_message_sent_during_a_turn_gets_its_own_reply { |ctx|
+  let root = ctx.temp_root
+  let _ = settings(ctx.xsh_bin, root)?
+  (root / "desk/hold").write("")
+  let boss = start(ctx.xsh_bin, root)?
+  let cookie = join(ctx.xsh_bin, root, boss)?
+  let _ = say(boss, cookie, 1, "one")?
+  until_exists(root / "desk/running")
+  let first = (root / "desk/running").read_text()?
+  let _ = say(boss, cookie, 2, "two")?
+  (root / "desk/hold").remove()
+  let seen = until_answered(boss, cookie, 2)?
+  assert [entry.answers ?? 0 for entry in seen] == [0, 0, 1, 2]
+  let second = (root / "desk/running").read_text()?
+  assert second != first
+  let parts = (root / f"desk/prompt-{second}").read_text()?.split("# New messages to answer")
+  assert "Owner: one" in parts[0] and "You: heard:" in parts[0], "the earlier exchange is missing from the conversation"
+  assert "Owner: two" in parts[1] and "Owner: one" not in parts[1], "an answered message is presented as new"
+}
+
 test stopping_boss_stops_its_model { |ctx|
   let root = ctx.temp_root
   let _ = settings(ctx.xsh_bin, root)?
@@ -324,6 +346,8 @@ test bad_settings_are_named { |ctx|
     "orders.md": "none.md",
     "https://boss.test": "boss.test",
     "listen =": "listens =",
+    "origin = \"https": "origin = \"http",
+    ":0\"": ":70000\"",
   }
   for {key, value} in bad {
     file.write(good.replace(key, with: value))

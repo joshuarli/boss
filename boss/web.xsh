@@ -34,12 +34,13 @@ Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'
 
 type Asset = {media: Str, body: Str}
 type Site = {settings: config.Config, assets: Map[Asset]}
-type Exchange = {method: Str, path: Str, query: Str, headers: Map[Str], body: Bytes}
+enum Method { Get, Post }
+type Exchange = {method: Method, path: Str, query: Str, headers: Map[Str], body: Bytes}
 type Answer = {code: Int, media: Str, body: Str, extra: Map[Str]}
 type Pairing = {code: Str}
 type Message = {id: Str, body: Str}
 
-error Reject = Status(code: Int, reason: Str)
+error Reject = Status(code: Int, reason: Str) | Gone
 
 pure reject(code: Int, why: Str) -> Error { Reject.Status(code:, reason: why) }
 
@@ -53,7 +54,7 @@ proc more(connection: TcpConnection, limit: Duration, started: Int) -> Result[By
   let chunk = connection.recv(65536, timeout: limit - waited) ?? { |problem|
     return Err(if problem is Timeout { reject(408, "the request took too long") } else { problem })
   }
-  fail "the peer closed the connection" when chunk.is_empty()
+  return Err(Reject.Gone()) when chunk.is_empty()
   Ok(chunk)
 }
 
@@ -66,7 +67,9 @@ proc receive(connection: TcpConnection) -> Result[Exchange, Error] {
     parsed = net.parse_request_head(buffer)
   }
   let head = parsed ?? { |problem| return Err(reject(if problem is .HeadTooLarge { 431 } else { 400 }, problem.message)) }
-  fail "no request arrived" when head == null
+  return Err(reject(400, "no request arrived")) when head == null
+  return Err(reject(405, "use GET or POST")) unless head.method in ["GET", "POST"]
+  let method: Method = if head.method == "GET" { .Get } else { .Post }
   var headers: Map[Str] = {}
   for header in head.headers {
     let name = header.name.lower()
@@ -82,7 +85,7 @@ proc receive(connection: TcpConnection) -> Result[Exchange, Error] {
   while body.len() < length { body = bytes.concat([body, more(connection, BODY_TIME, started)?]) }
   let parts = head.target.split("?", maxsplit: 1)
   Ok(Exchange(
-    method: head.method,
+    method:,
     path: parts[0],
     query: if parts.len() > 1 { parts[1] } else { "" },
     headers:,
@@ -143,23 +146,25 @@ proc entries(db: SqliteDb, query: Str) -> Result[Answer, Error] {
 proc route(site: Site, exchange: Exchange) -> Result[Answer, Error] {
   let headers = exchange.headers
   return Err(reject(403, "wrong host")) when (headers.get("host") ?? "") != site.settings.host
-  if exchange.method == "GET" and exchange.path in site.assets {
+  if exchange.method == .Get and exchange.path in site.assets {
     let asset = site.assets.get(exchange.path)?
     return Ok(Answer(...asset, code: 200, extra: {}))
   }
   return Err(reject(404, "nothing here")) unless exchange.path in ["/pair", "/entries"]
-  if exchange.method == "POST" {
+  if exchange.method == .Post {
     return Err(reject(403, "wrong origin")) when (headers.get("origin") ?? "") != site.settings.origin
     return Err(reject(415, "send JSON")) when (headers.get("content-type") ?? "").split(";")[0].trim() != "application/json"
   }
   let db = store.open(site.settings.state)?
   defer { let _ = db.close() }
-  return pair(db, exchange) when exchange.path == "/pair" and exchange.method == "POST"
+  if exchange.path == "/pair" {
+    return Err(reject(405, "use POST")) unless exchange.method == .Post
+    return pair(db, exchange)
+  }
   return Err(reject(401, "this device is not paired")) unless store.paired(db, token(headers))
   match exchange.method {
-    "GET" => entries(db, exchange.query)
-    "POST" => post(db, exchange)
-    else => Err(reject(405, "use GET or POST"))
+    Get => entries(db, exchange.query)
+    Post => post(db, exchange)
   }
 }
 
@@ -170,8 +175,9 @@ proc converse(site: Site, connection: TcpConnection) -> Result[Unit, Error] {
     Err(Reject.Status {code: code, reason: why}) => {
       send(connection, Answer(code:, media: "application/json", body: json.encode({error: why})?, extra: {}))
     }
+    Err(Reject.Gone) => Ok(())
     Err(problem) => {
-      send(connection, Answer(code: 500, media: "application/json", body: "{\"error\":\"Boss failed; see its log\"}", extra: {}))
+      let _ = try { send(connection, Answer(code: 500, media: "application/json", body: "{\"error\":\"Boss failed; see its log\"}", extra: {}))? }
       Err(problem)
     }
   }

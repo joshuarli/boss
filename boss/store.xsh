@@ -41,15 +41,16 @@ export type Entry = {seq: Int, id: Str, kind: Kind, body: Str, at: Int, answers:
 ## Answer to `post`. `Differs` means that the ID already belongs to another text.
 export enum Posted { Kept(Int), Differs }
 
+## Make the state directory, readable by its owner alone.
+export proc prepare(state: Path) -> Result[Unit, Error] {
+  state.mkdir()
+  state.chmod(0o700)
+}
+
 ## Open the store in STATE, creating it if needed. Each thread opens its own.
 export proc open(state: Path) -> Result[SqliteDb, Error] {
-  let file = state / "boss.sqlite"
-  if !file.exists() {
-    state.mkdir()
-    state.chmod(0o700)
-    file.write("", mode: 0o600)
-  }
-  let db = sqlite.open(file, mode: .ReadWrite)?
+  prepare(state)
+  let db = sqlite.open(state / "boss.sqlite", mode: .Create)?
   let _ = db.query("PRAGMA journal_mode = WAL")?
   for pragma in ["synchronous = FULL", "fullfsync = ON", "checkpoint_fullfsync = ON"] {
     let _ = db.execute(f"PRAGMA {pragma}")?
@@ -65,10 +66,10 @@ export proc post(db: SqliteDb, id: Str, body: Str) -> Result[Posted, Error] {
   Ok(if kept.kind == .Owner and kept.body == body { Kept(kept.seq) } else { Differs })
 }
 
-## The newest owner entry that has no reply yet.
-export proc pending(db: SqliteDb) -> Result[Int?, Error] {
-  Ok(db.query("""SELECT max(seq) FROM entry WHERE kind = 'owner'
-    AND seq > (SELECT coalesce(max(answers), 0) FROM entry)""")?.rows[0][0].require()?)
+## Whether an owner entry has no reply yet.
+export proc pending(db: SqliteDb) -> Result[Bool, Error] {
+  Ok(!db.query("""SELECT 1 FROM entry WHERE kind = 'owner'
+    AND seq > (SELECT coalesce(max(answers), 0) FROM entry) LIMIT 1""")?.rows.is_empty())
 }
 
 ## Reply to every owner entry up to THROUGH. A second reply to the same entry is refused by the schema.
@@ -80,10 +81,9 @@ export proc reply(db: SqliteDb, through: Int, kind: Kind, body: Str) -> Result[U
   Ok(())
 }
 
-## The newest entries up to THROUGH, oldest first.
-export proc latest(db: SqliteDb, through = 9007199254740991) -> Result[List[Entry], Error] {
-  Ok(sqlite.rows(db, """SELECT * FROM (SELECT * FROM entry WHERE seq <= ? ORDER BY seq DESC LIMIT ?)
-    ORDER BY seq""", [through, PAGE])?.require()?)
+## The newest entries, oldest first.
+export proc latest(db: SqliteDb) -> Result[List[Entry], Error] {
+  Ok(sqlite.rows(db, "SELECT * FROM (SELECT * FROM entry ORDER BY seq DESC LIMIT ?) ORDER BY seq", [PAGE])?.require()?)
 }
 
 ## The entries after SEQ, oldest first.
@@ -125,6 +125,10 @@ export proc paired(db: SqliteDb, token: Str) -> Result[Bool, Error] {
 
 ## Forget every device and the pairing code. Returns how many devices there were.
 export proc unpair(db: SqliteDb) -> Result[Int, Error] {
+  db.begin(mode: .Immediate)
+  defer { if db.in_transaction() { db.rollback() } }
   let _ = db.execute("DELETE FROM code")?
-  Ok(db.execute("DELETE FROM device")?)
+  let forgotten = db.execute("DELETE FROM device")?
+  db.commit()
+  Ok(forgotten)
 }
