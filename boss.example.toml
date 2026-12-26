@@ -10,16 +10,18 @@ state = "~/.local/state/boss"
 # Who you are and what Boss may do, in your own words. A relative path starts at this file.
 orders = "orders.md"
 
-# Runs once for each turn, with the prompt on standard input and the reply on standard output. Boss writes tools.json, which
-# names the server of its own tools, to the directory it runs the command in. These flags leave Claude Code with those tools
-# alone: no built-in tools, other MCP servers, skills, personal settings or saved sessions.
+# The model runner. Set [xfx] to run each turn through XFX, or remove it and set model.command to a command that reads
+# the prompt on standard input and writes the reply on standard output. Boss writes tools.json, naming the server of its
+# own tools, to the directory the command runs in. Live XFX model calls need the owner's approval.
 [model]
-command = [
-  "claude", "-p", "--model", "sonnet", "--effort", "medium", "--restricted", "--tools", "",
-  "--strict-mcp-config", "--mcp-config", "tools.json", "--allowedTools", "mcp__boss",
-  "--disable-slash-commands", "--no-session-persistence",
-]
 timeout_seconds = 900
+
+[xfx]
+binary = "xfx"
+provider = "omlx"
+model = "local-model"
+effort = "low"
+endpoint = "http://127.0.0.1:8000/v1"
 
 # The worker bridge. Each entry of `repositories` is a checkout or a directory of checkouts, and Boss calls a checkout by the
 # owner and name in the address of its `origin`. `most` is how many work items may be open at once.

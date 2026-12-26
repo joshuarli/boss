@@ -6,7 +6,7 @@ This is the only plan for this repository and the place to resume work.
 
 Planned 2026-12-25. **Stages 1 and 2 are built and run on the owner's host since 2026-12-26, behind the HTTPS edge. Stage 3 approvals are built, and Web Push notifications are built.**
 
-What works: the chat log, pairing, the page, Web Push notifications to paired devices, and turns that a fresh Claude Code run answers with Boss's own tools only. Boss starts, answers, steers, stops and closes workers, keeps notes and sets timers. A turn that keeps failing on events leaves one notice on the page until a turn succeeds. A broken work item or a work loop that keeps failing leaves a durable notice that survives a kill or unclean restart. It asks the owner in chat to approve merging a pull request at an exact head commit; the owner approves or denies from a paired device, and Boss merges once at that commit, voids an approval whose pull request moved or closed, and reports the result. Boss sends a content-free Web Push message to paired devices when a new `boss`, `failure`, `ask` or `notice` entry appears. The page can load older entries than the newest 200. A backup restores on a clean directory. The tests pass on macOS arm64 and Linux x86-64.
+What works: the chat log, pairing, the page, Web Push notifications to paired devices, and turns that a fresh model run answers with Boss's own tools only. Boss starts, answers, steers, stops and closes workers, keeps notes and sets timers. A turn that keeps failing on events leaves one notice on the page until a turn succeeds. A broken work item or a work loop that keeps failing leaves a durable notice that survives a kill or unclean restart. It asks the owner in chat to approve merging a pull request at an exact head commit; the owner approves or denies from a paired device, and Boss merges once at that commit, voids an approval whose pull request moved or closed, and reports the result. Boss sends a content-free Web Push message to paired devices when a new `boss`, `failure`, `ask` or `notice` entry appears. The page can load older entries than the newest 200. A backup restores on a clean directory. The tests run stages 1 to 4 on XFX with a scripted loopback provider; live XFX model calls need owner approval. The tests pass on macOS arm64 and need `xfx` on `PATH`.
 
 Stage 4 is built in this repository: the goal scenario passes with a reboot, and a backup restores on a clean directory. What remains for stage 4 is the owner's: deploy it and retire the River Pilot Chief of Staff thread.
 
@@ -16,6 +16,7 @@ What is missing:
 
 - A real iPhone check of the Web Push notification flow, including an approval request with the browser closed.
 - A run on a real iPhone.
+- A live XFX run on the host, which needs owner approval.
 
 ## Goal
 
@@ -59,7 +60,7 @@ One XSH service, supervised by the host's init system, listening on loopback beh
 - **Chat log.** An append-only SQLite table holds every message, worker event, approval request and decision, in order. A message is committed before it is acknowledged, and its ID comes from the browser, so a retry cannot post it twice.
 - **Page.** Static HTML, CSS and a little JavaScript. It asks for everything after the last entry it has, and the server holds the request until there is something. The page keeps no state that matters.
 - **Turns.** Each wake starts a fresh model session. Its prompt is built from the standing orders, open work items, the project's notes, recent chat and the new events. The conversation is not the memory. Turns run one at a time, with owner messages first.
-- **Prompt order (stage 5).** What stays the same goes first: orders, rules, then the conversation. Facts and the time go last, because a change ends what the provider can reuse. Claude Code marks no reusable part inside one message, so the order does not matter before. Turns still share no session: a turn that needs nothing from the one before it can be killed and run again.
+- **Prompt order (stage 5).** What stays the same goes first: orders, rules, repositories, then the append-only conversation (history, then this turn's new messages and events). Notes, open work items, timers, facts and the time go last, because a change there ends what the provider can reuse. XFX records cache reads in its usage rows; a test asserts that a later turn's prompt starts with the earlier turn's bytes and that both the scripted provider and XFX's usage record the cached prefix. Turns still share no session: a turn that needs nothing from the one before it can be killed and run again.
 - **Wakes.** An owner message, a timer, or a worker that ended or asks something. While a worker runs, Boss looks at it with `subagent-bridge status` at a configured interval, which uses no model and also lets the bridge move on to its next provider.
 - **Work items.** Each is one xd task, from the worker's start until Boss closes it. Stage 3 adds approval and merge. The task waits for one signal at a time, either news from the worker or an instruction from Boss; the first one counts, and the other is told so. A project is its work items and notes, not a standing agent.
 - **Facts.** The owner's configuration names read-only commands. Boss runs them before each turn and puts their output in the prompt.
@@ -84,7 +85,7 @@ Each stage ends with something usable.
 | 4. Takeover | Hand over a real campaign | The scenario under Goal passes, including the reboot. A backup restores on a clean directory. The River Pilot Chief of Staff thread is retired. |
 | 5. XFX | Run Boss on XFX | The tests of stages 1 to 4 pass with XFX, and the first model runner is removed. XFX's usage counts show that a later turn reads the unchanged start of its prompt from the provider's cache. Needs owner approval for live XFX model calls. |
 
-Tests drive the real service with a scripted model and fixture workers.
+Tests drive the real service on XFX with a scripted loopback provider and fixture workers.
 
 ## Check before the stage that needs it
 
@@ -97,7 +98,7 @@ Tests drive the real service with a scripted model and fixture workers.
 Settled by the owner on 2026-12-25:
 
 1. **Public and generic.** Everything about one owner is configuration.
-2. **First model runner.** Claude Code, limited to Boss's own tools, runs stages 1 to 4. XFX replaces it at stage 5, so stage 1 does not wait for live XFX model calls.
+2. **First model runner.** Claude Code, limited to Boss's own tools, ran stages 1 to 4 until XFX replaced it at stage 5, so stage 1 did not wait for live XFX model calls.
 3. **Rules in usr.** The XFX and XD campaign's "no new daemon, coordinator" and the decision of 2026-12-23 against a session daemon get an exception that names boss.
 
 Settled on 2026-12-26:

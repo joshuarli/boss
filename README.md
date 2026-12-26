@@ -34,6 +34,16 @@ To install a commit on a host, `dev/tree DIRECTORY` collects its files with the 
 | `backup SETTINGS DEST` | Copies a consistent backup of the state directory into the missing or empty `DEST`; refuses while Boss serves |
 | `restore SETTINGS SOURCE` | Restores the backup `SOURCE` into the missing or empty state directory that `SETTINGS` names |
 
+## Model
+
+Boss answers each turn in a fresh XFX session with only Boss's tools. [boss/xfx.xsh](boss/xfx.xsh) reads `tools.json` in
+the turn's desk, writes a private per-turn `FX_HOME` under the state directory, starts `xfx acp` and prints the final
+assistant text. Configure `[xfx]` in `boss.toml` (`binary`, `provider`, `model`, `effort`, `endpoint`); `[model] command`
+remains as the generic prompt-on-stdin, reply-on-stdout runner.
+
+Live XFX model calls need the owner's approval and are gated. The tests drive the real service and real `xfx acp`
+through a scripted loopback Chat Completions provider, and need `xfx` on `PATH`.
+
 ## Workers
 
 Boss needs a bridge: a command that starts, watches and steers coding agents. It is written for `subagent-bridge` from
@@ -108,7 +118,7 @@ xsht lint .
 xsht test
 ```
 
-The tests start the real service with a scripted model, a scripted bridge and a scripted forge, and kill it at awkward
-moments.
+The tests start the real service on XFX with a scripted loopback provider, a scripted bridge and a scripted forge, and
+kill it at awkward moments.
 
 Licensed under [Apache-2.0](LICENSE).
