@@ -10,14 +10,24 @@ state = "~/.local/state/boss"
 # Who you are and what Boss may do, in your own words. A relative path starts at this file.
 orders = "orders.md"
 
-# Runs once for each reply, with the prompt on standard input and the reply on standard output.
-# These flags leave Claude Code without tools, MCP servers, skills, personal settings or saved sessions.
+# Runs once for each turn, with the prompt on standard input and the reply on standard output. Boss writes tools.json, which
+# names the server of its own tools, to the directory it runs the command in. These flags leave Claude Code with those tools
+# alone: no built-in tools, other MCP servers, skills, personal settings or saved sessions.
 [model]
 command = [
   "claude", "-p", "--model", "sonnet", "--effort", "medium", "--restricted", "--tools", "",
-  "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence",
+  "--strict-mcp-config", "--mcp-config", "tools.json", "--allowedTools", "mcp__boss",
+  "--disable-slash-commands", "--no-session-persistence",
 ]
-timeout_seconds = 300
+timeout_seconds = 900
+
+# The worker bridge. Each entry of `repositories` is a checkout or a directory of checkouts, and Boss calls a checkout by the
+# owner and name in the address of its `origin`. `most` is how many work items may be open at once.
+[workers]
+command = ["subagent-bridge"]
+repositories = ["~/repos"]
+most = 4
+look_seconds = 30
 
 # Read-only commands. Their output goes into every prompt, so the model provider sees it.
 [[facts]]

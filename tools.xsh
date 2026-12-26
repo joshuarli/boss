@@ -117,7 +117,7 @@ stdio.serve(mcp.server("boss", "2", tools: [
 repository's default branch. The agent sees only this call, so the brief says the outcome, the facts it needs, what it must
 not do, and to commit and push its branch. paths: the exact files or directories it may change, at most 20, empty for a
 scout. proof: one command and its expected result that shows the work is done. stop_on: when it must stop and report. tier:
-scout reads only, mechanic makes small prescribed changes, worker does ordinary coding, expert does hard design or review.""",
+scout reads files only and runs no commands, so its proof is what its report must contain; mechanic makes small prescribed changes, worker does ordinary coding, expert does hard design or review.""",
     start_worker, input: json.schema(StartWorker)),
   mcp.tool("look", "Read the full status of a work item's worker and every change it made. Do this before you judge its work.",
     look, input: json.schema(Named)),

@@ -3,8 +3,10 @@
 A permanent Chief of Staff in one text chat. Boss runs on one always-on host, and you talk to it from a phone over a
 private network. The conversation outlives the browser, the process and the host's reboots.
 
-Today it answers questions about what your status commands report. It cannot act yet: running workers, approvals and
-notifications are the next stages of the [roadmap](docs/roadmap.md).
+It answers questions about what your status commands report, and it runs work: it starts coding agents through a worker
+bridge, hears when one asks something or ends, checks what it changed, and keeps notes and timers. While nothing happens
+it uses no model. It cannot merge anything; approvals and notifications are the next stages of the
+[roadmap](docs/roadmap.md).
 
 ## Run it
 
@@ -15,7 +17,8 @@ xsh main.xsh -- serve ~/.config/boss/boss.toml
 xsh main.xsh -- pair ~/.config/boss/boss.toml    # prints a code for the page
 ```
 
-`dev/acquire` downloads the XSH release that [sources.lock.json](sources.lock.json) pins and checks its digest. Boss
+`dev/acquire` downloads the XSH release and the two libraries that [sources.lock.json](sources.lock.json) pins, and checks
+their digests. Boss
 listens on loopback only. Put an HTTPS proxy in front of it that keeps the `Host` header, on a network only you can
 reach. The page needs HTTPS, because browsers store the pairing cookie only then. To try it on
 the host itself, `origin = "http://localhost:PORT"` works too.
@@ -29,12 +32,25 @@ To install a commit on a host, `dev/tree DIRECTORY` collects its files with the 
 | `pair SETTINGS` | Prints a code that pairs one device, once, within ten minutes |
 | `unpair SETTINGS` | Forgets every device, for example after losing a phone |
 
+## Workers
+
+Boss needs a bridge: a command that starts, watches and steers coding agents. It is written for `subagent-bridge` from
+[usr](https://github.com/joshuarli/usr), and [boss/bridge.xsh](boss/bridge.xsh) holds everything it expects of one. Each
+piece of work gets the branch `boss/NAME` and the worktree `.work/wt/boss-NAME` in your checkout. Your own branches and
+files stay as they are.
+
+The model acts only through the tools in [tools.xsh](tools.xsh). They write down what to do, and the service does it, so a
+kill or a reboot loses nothing and starts no worker twice. [xd](https://github.com/laputa-systems/xd) keeps those steps.
+
 ## Know before you use it
 
-- **Privacy.** The model provider sees your standing orders, the recent chat and the output of every fact command.
+- **Privacy.** The model provider sees your standing orders, the recent chat, Boss's notes, the output of every fact
+  command, and the changes and reports of workers.
+- **Your standing orders set the limits.** Boss has no tool to merge or deploy, but its workers are ordinary coding agents
+  with your credentials. For them a limit is an instruction, not a lock.
 - **Your settings file is not a place for secrets.** It is made to live in public dotfiles. The chat and the paired
   devices are in the state directory, readable by your user alone.
-- **Backup.** Copy the chat with `sqlite3 STATE/boss.sqlite ".backup FILE"`, not by copying the file while Boss runs.
+- **Backup.** Stop Boss and copy the state directory. While it runs, the files of its two databases do not fit together.
 - **A program that runs as your user can read the chat and pair itself.** Pairing keeps out the rest of the network.
 
 ## Develop
@@ -46,6 +62,6 @@ xsht lint .
 xsht test
 ```
 
-The tests start the real service with a scripted model and kill it at awkward moments.
+The tests start the real service with a scripted model and a scripted bridge, and kill it at awkward moments.
 
 Licensed under [Apache-2.0](LICENSE).
