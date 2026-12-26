@@ -1,0 +1,169 @@
+"use strict";
+// The server's log is the truth. The only thing kept here is the outbox: messages it has not confirmed yet.
+const $ = (id) => document.getElementById(id);
+const OUTBOX = "outbox";
+let outbox = JSON.parse(localStorage.getItem(OUTBOX) || "[]");
+let last = null; // the newest entry on the page, or null before the first read
+let asked = 0; // the newest owner entry
+let answered = 0; // the newest owner entry that has a reply
+let waiting = null;
+let sending = false;
+
+const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+const link = (text) => { $("link").textContent = text; };
+
+function newId() {
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  const h = Array.from(b, (n) => n.toString(16).padStart(2, "0")).join("");
+  return [h.slice(0, 8), h.slice(8, 12), h.slice(12, 16), h.slice(16, 20), h.slice(20)].join("-");
+}
+
+function bubble(kind, body, note) {
+  const item = document.createElement("li");
+  const text = document.createElement("p");
+  const foot = document.createElement("time");
+  item.className = kind;
+  text.textContent = body;
+  foot.textContent = note;
+  item.append(text, foot);
+  return item;
+}
+
+function clock(at) {
+  const when = new Date(at);
+  const today = when.toDateString() === new Date().toDateString();
+  return when.toLocaleString([], today ? { timeStyle: "short" } : { dateStyle: "medium", timeStyle: "short" });
+}
+
+function drawOutbox() {
+  document.querySelectorAll("li[data-unsent]").forEach((item) => item.remove());
+  for (const message of outbox) {
+    const item = bubble("owner", message.body, message.kept ? "Sent" : "Sending…");
+    item.dataset.unsent = message.id;
+    $("log").append(item);
+  }
+}
+
+function keepOutbox() {
+  localStorage.setItem(OUTBOX, JSON.stringify(outbox));
+  drawOutbox();
+}
+
+function draw(entries) {
+  const chat = $("chat");
+  const atEnd = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 80;
+  for (const entry of entries) {
+    if (last !== null && entry.seq <= last) continue;
+    last = entry.seq;
+    if (entry.kind === "owner") asked = entry.seq;
+    else answered = entry.answers;
+    outbox = outbox.filter((message) => message.id !== entry.id);
+    $("log").append(bubble(entry.kind, entry.body, clock(entry.at)));
+  }
+  if (last === null) last = 0;
+  if (entries.length) keepOutbox();
+  $("thinking").hidden = asked <= answered;
+  if (atEnd) chat.scrollTop = chat.scrollHeight;
+}
+
+function show(paired) {
+  $("chat").hidden = $("compose").hidden = !paired;
+  $("pair").hidden = paired;
+}
+
+async function ask(path, options, limit) {
+  const control = new AbortController();
+  const timer = setTimeout(() => control.abort(), limit);
+  if (options.method === undefined) waiting = control;
+  try {
+    const answer = await fetch(path, { ...options, signal: control.signal });
+    return { status: answer.status, body: await answer.json() };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const send = (path, body) =>
+  ask(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }, 30000);
+
+async function flush() {
+  if (sending) return;
+  sending = true;
+  try {
+    for (;;) {
+      const next = outbox.find((message) => !message.kept);
+      if (!next) return;
+      try {
+        const { status, body } = await send("/entries", { id: next.id, body: next.body });
+        if (status === 401) return show(false);
+        if (status >= 500) { await pause(3000); continue; }
+        next.kept = status === 200;
+        if (!next.kept) {
+          link("Not sent: " + body.error);
+          $("text").value = [next.body, $("text").value].filter(Boolean).join("\n");
+        }
+        // A kept message stays visible until the log shows it.
+        outbox = outbox.filter((message) => message !== next || (next.kept && last < body.seq));
+        keepOutbox();
+      } catch {
+        await pause(3000);
+      }
+    }
+  } finally {
+    sending = false;
+  }
+}
+
+async function follow() {
+  for (;;) {
+    try {
+      const { status, body } = await ask(last === null ? "/entries" : "/entries?after=" + last, {}, 40000);
+      if (status === 401) { link(""); return show(false); }
+      if (status !== 200) throw new Error(body.error);
+      show(true);
+      link("");
+      draw(body.entries);
+      flush();
+    } catch (problem) {
+      if (problem.name !== "AbortError") { link("Reconnecting…"); await pause(2000); }
+    }
+  }
+}
+
+$("compose").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const body = $("text").value;
+  if (!body.trim()) return;
+  outbox.push({ id: newId(), body });
+  $("text").value = "";
+  $("text").style.height = "";
+  keepOutbox();
+  $("chat").scrollTop = $("chat").scrollHeight;
+  flush();
+});
+
+$("text").addEventListener("input", (event) => {
+  event.target.style.height = "";
+  event.target.style.height = event.target.scrollHeight + 2 + "px";
+});
+
+$("pair").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  $("refused").textContent = "";
+  try {
+    const { status, body } = await send("/pair", { code: $("code").value });
+    if (status !== 200) { $("refused").textContent = body.error; return; }
+    $("code").value = "";
+    follow();
+  } catch {
+    $("refused").textContent = "Boss did not answer. Try again.";
+  }
+});
+
+// A phone suspends the page and may leave a dead request behind, so start a new one on return.
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && waiting) waiting.abort();
+});
+
+drawOutbox();
+follow();

@@ -1,0 +1,25 @@
+# Copy this file next to your own configuration and change every value. It must not contain a secret.
+
+# The address you open in the browser. An HTTPS proxy on a private network serves it from `listen`.
+origin = "https://boss.example.net"
+listen = "127.0.0.1:18790"
+
+# Chat and paired devices. Keep it out of Git and back it up.
+state = "~/.local/state/boss"
+
+# Who you are and what Boss may do, in your own words. A relative path starts at this file.
+orders = "orders.md"
+
+# Runs once for each reply, with the prompt on standard input and the reply on standard output.
+# These flags leave Claude Code without tools, MCP servers, skills, personal settings or saved sessions.
+[model]
+command = [
+  "claude", "-p", "--model", "sonnet", "--effort", "medium", "--restricted", "--tools", "",
+  "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence",
+]
+timeout_seconds = 300
+
+# Read-only commands. Their output goes into every prompt, so the model provider sees it.
+[[facts]]
+name = "Open pull requests"
+command = ["gh", "search", "prs", "--author", "@me", "--state", "open", "--limit", "30"]

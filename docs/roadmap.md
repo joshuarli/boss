@@ -4,7 +4,9 @@ This is the only plan for this repository and the place to resume work.
 
 ## Status
 
-Planned 2026-12-25; the owner settled the decisions below the same day. No code yet. Next: stage 1.
+Planned 2026-12-25. **Stage 1 is built and tested on macOS; it is not deployed.** Next: run it on the owner's host behind the HTTPS edge and pair the phone, then start stage 2.
+
+What stage 1 has: the chat log, pairing, the page, and turns that a fresh Claude Code run answers without tools. What it does not have yet: a run on Linux, a run on a real iPhone, and access to entries older than the newest 200.
 
 ## Goal
 
@@ -34,7 +36,7 @@ This repository is public and holds nothing about one owner. Three kinds of data
 | Data | Lives in |
 | --- | --- |
 | Code, defaults and an example configuration | This repository |
-| One owner's settings: standing orders, repositories, time zone, public address | A configuration file, kept in that owner's dotfiles. Those may be public too, so it holds no secret. |
+| One owner's settings: standing orders, fact commands, model command, public address | A configuration file, kept in that owner's dotfiles. Those may be public too, so it holds no secret. |
 | Chat, notes, work items, device tokens and credentials | The state directory on the host, never in Git |
 
 Boss refuses to start without a configuration file and names what is missing. It has no built-in host, person or project.
@@ -49,8 +51,9 @@ One XSH service, supervised by the host's init system, listening on loopback beh
 - **Page.** Static HTML, CSS and a little JavaScript. It asks for everything after the last entry it has, and the server holds the request until there is something. The page keeps no state that matters.
 - **Turns.** Each wake starts a fresh model session. Its prompt is built from the standing orders, open work items, the project's notes, recent chat and the new events. The conversation is not the memory. Turns run one at a time, with owner messages first.
 - **Wakes.** An owner message, a timer, or `subagent-bridge campaign wait`, which waits for a worker without using a model.
-- **Work items.** Each is one xd task, from the worker's start through review and approval to merge. A project is its work items and notes, not a standing agent.
-- **Tools.** The model gets no shell. Boss serves it a small MCP server: start, steer, answer or stop a worker, read status, save a note, set a timer, ask for approval. Boss carries out each effect and records it.
+- **Work items (from stage 2).** Each is one xd task, from the worker's start through review and approval to merge. A project is its work items and notes, not a standing agent.
+- **Facts.** The owner's configuration names read-only commands. Boss runs them before each turn and puts their output in the prompt.
+- **Tools (from stage 2).** The model gets no shell. Boss serves it a small MCP server: start, steer, answer or stop a worker, read status, save a note, set a timer, ask for approval. Boss carries out each effect and records it.
 - **Crashes.** xd tracks the effects that could be repeated by mistake: starting a worker and merging. An interrupted turn runs again and sees what the first attempt recorded.
 
 ### Trust
@@ -75,7 +78,6 @@ Tests drive the real service with a scripted model and fixture workers.
 
 ## Check before the stage that needs it
 
-- Stage 1: one XSH listener can hold waiting requests while it serves others.
 - Stage 2: the bridge's listings expose the parent ID that boss sets when it starts a worker. Without it, boss cannot find a worker whose start was interrupted.
 - Stage 3: XSH can send a web push that an iPhone shows. The push says only that Boss needs the owner and carries no content.
 
