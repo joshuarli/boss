@@ -2,12 +2,21 @@
 // The server's log is the truth. The only thing kept here is the outbox: messages it has not confirmed yet.
 const $ = (id) => document.getElementById(id);
 const OUTBOX = "outbox";
-let outbox = JSON.parse(localStorage.getItem(OUTBOX) || "[]");
+let outbox = stored();
 let last = null; // the newest entry on the page, or null before the first read
 let asked = 0; // the newest owner entry
 let answered = 0; // the newest owner entry that has a reply
 let waiting = null;
 let sending = false;
+
+function stored() {
+  try {
+    const kept = JSON.parse(localStorage.getItem(OUTBOX));
+    return Array.isArray(kept) ? kept.filter((m) => typeof m?.id === "string" && typeof m.body === "string") : [];
+  } catch {
+    return [];
+  }
+}
 
 const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 const link = (text) => { $("link").textContent = text; };
@@ -24,6 +33,7 @@ function bubble(kind, body, note) {
   const foot = document.createElement("time");
   item.className = kind;
   text.textContent = body;
+  foot.className = "note";
   foot.textContent = note;
   item.append(text, foot);
   return item;
@@ -45,8 +55,12 @@ function drawOutbox() {
 }
 
 function keepOutbox() {
-  localStorage.setItem(OUTBOX, JSON.stringify(outbox));
   drawOutbox();
+  try {
+    localStorage.setItem(OUTBOX, JSON.stringify(outbox));
+  } catch {
+    link("Keep this page open until your messages are sent: this phone has no room to store them.");
+  }
 }
 
 function draw(entries) {
@@ -97,6 +111,7 @@ async function flush() {
         const { status, body } = await send("/entries", { id: next.id, body: next.body });
         if (status === 401) return show(false);
         if (status >= 500) { await pause(3000); continue; }
+        if (status === 200 && !Number.isInteger(body.seq)) throw new Error("not an answer from Boss");
         next.kept = status === 200;
         if (!next.kept) {
           link("Not sent: " + body.error);
