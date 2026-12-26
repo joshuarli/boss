@@ -4,7 +4,7 @@ This is the only plan for this repository and the place to resume work.
 
 ## Status
 
-Planned 2026-12-25. No code yet. Next: stage 1, once the open decisions below are settled.
+Planned 2026-12-25; the owner settled the decisions below the same day. No code yet. Next: stage 1.
 
 ## Goal
 
@@ -21,13 +21,23 @@ It is done when it replaces the River Pilot Chief of Staff thread in daily use, 
 
 | Repository | Owns |
 | --- | --- |
-| boss | The conversation, work items, notes, approvals and the web page |
-| [usr](https://github.com/joshuarli/usr) | Worker admission, model routes, worktrees and what agents may do |
+| boss | The program: the conversation, work items, notes, approvals and the web page |
+| [usr](https://github.com/joshuarli/usr) | Installing boss, its owner's configuration, and worker admission, model routes, worktrees and what agents may do |
 | [xd](https://github.com/laputa-systems/xd) | Durable tasks and effects |
 | [xfx](https://github.com/laputa-systems/xfx) | The agent harness that runs a model turn, from stage 5 |
 | iac | The service definition, HTTPS edge, backup and restore |
 
 Boss calls usr through its command line and imports none of its modules. Nothing in usr, xd or xfx depends on boss.
+
+This repository is public and holds nothing about one owner. Three kinds of data stay apart:
+
+| Data | Lives in |
+| --- | --- |
+| Code, defaults and an example configuration | This repository |
+| One owner's settings: standing orders, repositories, time zone, public address | A configuration file, kept in that owner's dotfiles. Those may be public too, so it holds no secret. |
+| Chat, notes, work items, device tokens and credentials | The state directory on the host, never in Git |
+
+Boss refuses to start without a configuration file and names what is missing. It has no built-in host, person or project.
 
 Out of scope: native apps, dashboards, plugins, several users, several hosts, token streaming, and any policy that usr already owns.
 
@@ -69,8 +79,14 @@ Tests drive the real service with a scripted model and fixture workers.
 - Stage 2: the bridge's listings expose the parent ID that boss sets when it starts a worker. Without it, boss cannot find a worker whose start was interrupted.
 - Stage 3: XSH can send a web push that an iPhone shows. The push says only that Boss needs the owner and carries no content.
 
-## Open decisions
+## Decisions
 
-1. **First model runner.** Proposed: Claude Code limited to Boss's own tools, then XFX at stage 5. The alternative is to wait for XFX, which holds stage 1 until its live model calls are approved.
-2. **Rules in usr that this contradicts.** The XFX and XD campaign says "no new daemon, coordinator", and the decision of 2026-12-23 rules out a session daemon. Both need an exception that names boss.
-3. **Standing orders.** The commission in usr assumes River Pilot's warps and cards. It needs a version for boss with the same limits: merges, default branches, production, infrastructure, spending and messages to other people all need approval.
+Settled by the owner on 2026-12-25:
+
+1. **Public and generic.** Everything about one owner is configuration.
+2. **First model runner.** Claude Code, limited to Boss's own tools, runs stages 1 to 4. XFX replaces it at stage 5, so stage 1 does not wait for live XFX model calls.
+3. **Rules in usr.** The XFX and XD campaign's "no new daemon, coordinator" and the decision of 2026-12-23 against a session daemon get an exception that names boss.
+
+Open:
+
+- **Standing orders (before stage 2).** The commission in usr assumes River Pilot's warps and cards. The owner's configuration needs a version for boss with the same limits: merges, default branches, production, infrastructure, spending and messages to other people all need approval.
