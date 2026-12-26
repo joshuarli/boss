@@ -308,6 +308,7 @@ test an_instruction_is_no_answer_to_a_question_it_did_not_see { |ctx|
   drive.until_turns(root, 2)
   drive.report(root, {state: "running", attention: "needs_attention", pending_questions: [{id: "q1", body: "May I delete the spout?"}]})
   let _ = drive.until_said(scene.boss, scene.cookie, .Event, "It asks q1: May I delete the spout?")?
+  wait_stage(root, "lid", "waiting")
   (root / "desk/hold").remove()
   let _ = drive.until_said(scene.boss, scene.cookie, .Event, "it waits for an answer to q1")?
   drive.act(root, [drive.Act(tool: "close_work", args: {name: "lid", text: "Enough."})])
@@ -416,6 +417,7 @@ test an_event_failure_notice_is_deduplicated_and_cleared { |ctx|
   assert [entry for entry in drive.log(boss, scene.cookie)? if entry.kind == .Notice].is_empty()
   (root / "desk/fail").write("")
   drive.report(root, {state: "running", attention: "needs_attention", pending_questions: [{id: "q1", body: "Which way?"}]})
+  work.poke(root / "state")
   let second = drive.until_said(boss, scene.cookie, .Notice, "keeps failing")?
   assert second.seq != notice.seq
   let asked = drive.say(boss, scene.cookie, 2, "Well?")?
