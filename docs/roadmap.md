@@ -71,7 +71,8 @@ One XSH service, supervised by the host's init system, listening on loopback beh
 
 - Network identity does not prove that the owner is speaking, because agents on the same network share it. The owner pairs a phone once with a code shown on the host. Boss stores only a hash of the phone's token and accepts messages and approvals from paired devices only.
 - An approval names one action on one target, such as a pull request at an exact commit. If the target changes, the approval is void.
-- Boss performs an approved merge itself. Workers still hold credentials that could merge, so for them approval is a rule they follow, not a lock.
+- Boss performs an approved merge itself, in its own process with the owner's environment. Decisions are read only from `owner` entries from paired devices; model replies, worker reports and unpaired devices cannot decide an approval.
+- **Credential boundary.** The worker bridge and the workers it starts never get Boss's environment: every bridge call runs with only `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TERM`, `TMPDIR`, `LANG`, `TZ`, the XDG directory names, `LC_*`, `USR_*` and the names in `[workers] env`. Credentials exported in Boss's environment (for the facts and the `[merge]` command) stay with Boss. What Boss cannot enforce alone: workers run as the owner's OS user and can read what that user can read (git and gh credential files, SSH keys, the state directory); a hard lock needs a separate OS user or usr's admission controls. This is the pre-takeover boundary; see README "Know before you use it" and `tests/boundary.xsh`.
 
 ## Stages
 
@@ -105,3 +106,4 @@ Settled on 2026-12-26:
 
 4. **xd in production.** Boss may use xd for work items from stage 2, as xd's roadmap requires the owner to approve. Boss builds no worker lifecycle of its own.
 5. **Workers open pull requests, the owner merges.** Until stage 3 has approvals, Boss reports a finished pull request and does not merge. The standing orders in usr also keep default branches, production, infrastructure, releases, spending, deleting work and messages to other people with the owner.
+6. **Credential boundary before takeover (2026-12-26, principal review).** Worker credentials and privileged execution stay separate: the worker bridge runs with an allowlisted environment (no owner credentials), and only Boss's own process runs the facts and the merge command, after a paired-device approval bound to one pull request at one commit. Boss parses approvals only from `owner` entries. Workers still run as the owner's OS user; separating filesystem credentials is usr's and the host's business.
