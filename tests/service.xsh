@@ -102,7 +102,7 @@ test a_failing_model_is_reported_once_and_the_chat_goes_on { |ctx|
   let cookie = drive.join(ctx.xsh_bin, root, boss)?
   let _ = drive.say(boss, cookie, 1, "first")?
   let failed = drive.until_answered(boss, cookie, 1)?[1]
-  assert failed.kind == .Failure and "out of quota" in failed.body
+  assert failed.kind == .Failure and "the model command failed" in failed.body and "refusal" in failed.body
   (root / "desk/fail").remove()
   let _ = drive.say(boss, cookie, 2, "second")?
   let seen = drive.until_answered(boss, cookie, 3)?
@@ -141,9 +141,14 @@ test a_message_sent_during_a_turn_gets_its_own_reply { |ctx|
   assert [entry.answers ?? 0 for entry in seen] == [0, 0, 1, 2]
   let second = (root / "desk/running").read_text()?
   assert second != first
-  let parts = (root / f"desk/prompt-{second}").read_text()?.split("# New messages and events")
-  assert "Owner: one" in parts[0] and "You: heard:" in parts[0], "the earlier exchange is missing from the conversation"
-  assert "Owner: two" in parts[1] and "Owner: one" not in parts[1], "an answered message is presented as new"
+  let prompt = (root / f"desk/prompt-{second}").read_text()?
+  let conversation = prompt.split("# Conversation")[1].split("# Your notes")[0]
+  let one = conversation.find("Owner: one") ?? -1
+  let reply = conversation.find("You: heard:") ?? -1
+  let two = conversation.find("Owner: two") ?? -1
+  assert one >= 0 and reply > one and two > reply, "the earlier exchange is missing from the conversation"
+  let once = [line for line in conversation.split("\n") if rx"^\[[^]]+\] Owner: one$".matches(line)]
+  assert once.len() == 1, "an answered message is presented again"
 }
 
 test stopping_boss_stops_its_model { |ctx|

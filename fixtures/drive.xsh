@@ -52,11 +52,15 @@ export proc until_gone(pid: Int) {
   fail f"process {pid} still runs"
 }
 
-## Write a settings file and everything it names below ROOT.
+## The XFX binary on PATH.
+export proc xfx_binary() -> Result[Path, Error] {
+  process.which("xfx") ?? { |_| fail "the tests need xfx on PATH" }
+}
+
+## Write a settings file and everything it names below ROOT, and start the scripted provider.
 export proc settings(xsh: Path, root: Path, extra = "", merge = true) -> Result[Path, Error] {
   for place in ["desk", "bench", "checkouts"] { (root / place).mkdir() }
   (root / "orders.md").write("Guard the teapot.\n")
-  let model = p"fixtures/model.xsh".resolve()?
   let merging = if merge {
     let forge = p"fixtures/forge.xsh".resolve()?
     f"""
@@ -65,6 +69,25 @@ view = ["{xsh}", "{forge}", "{root / "bench"}", "view", "{{repository}}", "{{pul
 merge = ["{xsh}", "{forge}", "{root / "bench"}", "merge", "{{repository}}", "{{pull}}", "{{head}}"]
 """
   } else { "" }
+  let xfx = xfx_binary()?
+  let desk = root / "desk"
+  let provider = p"fixtures/provider.xsh".resolve()?
+  (root / "provider.out").write("")
+  (root / "provider.err").write("")
+  let plan = process.command_argv(
+    xsh, [xsh, provider, "--", desk], stdout: root / "provider.out", stderr: root / "provider.err",
+  )
+  let _ = process.spawn(plan)?
+  for _ in range(1500) {
+    break when (desk / "port").exists()
+    time.sleep(20ms)
+  }
+  let port = (desk / "port").read_text()?.trim() as Int
+  let wrapper = root / "xfx-runner"
+  wrapper.write(f"""#!/bin/sh
+printf '%s\n%s\n' "$$" "$PWD" > '{desk}/starting'
+exec '{xfx}' "$@"
+""", mode: 0o700)
   let file = root / "boss.toml"
   file.write(f"""origin = "{ORIGIN}"
 listen = "127.0.0.1:0"
@@ -72,8 +95,14 @@ state = "state"
 orders = "orders.md"
 {extra}
 [model]
-command = ["{xsh}", "{model}", "--", "{root / "desk"}"]
 timeout_seconds = 60
+
+[xfx]
+binary = "{wrapper}"
+provider = "omlx"
+model = "local-model"
+effort = "low"
+endpoint = "http://127.0.0.1:{port}/v1"
 
 [workers]
 command = ["{xsh}", "{p"fixtures/bridge.xsh".resolve()?}", "--", "{root / "bench"}"]

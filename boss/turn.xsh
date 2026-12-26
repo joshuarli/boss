@@ -103,15 +103,15 @@ export proc prompt(sight: Sight) -> Result[Str, Error] {
     room -= settled[first].count_chars()
   }
   let history = settled[first..]
+  let conversation = [@history, @fresh]
   var parts = ["# Standing orders", sight.orders.trim(), "# Rules for this chat", RULES]
   parts += ["# Repositories that workers can use", if sight.repositories.is_empty() { "None." } else { sight.repositories.join(", ") }]
-  parts += [f"# Facts\n\nTime now: {clock(time.now())?} UTC"]
-  for fact in sight.facts { parts += [f"## {fact.name}", f"  {inset(fact.text)}"] }
+  parts += ["# Conversation", if conversation.is_empty() { "None." } else { conversation.join("\n\n") }]
   parts += ["# Your notes", listed([f"{note.name}, {clock(note.at)?} UTC: {note.body}" for note in sight.notes])]
   parts += ["# Open work items", listed([open_item(item)? for item in sight.items])]
   parts += ["# Running timers", listed([f"{timer.name}, {clock(timer.at)?} UTC: {timer.text}" for timer in sight.timers])]
-  parts += ["# Conversation so far", if history.is_empty() { "None." } else { history.join("\n\n") }]
-  parts += ["# New messages and events", fresh.join("\n\n")]
+  parts += [f"# Facts\n\nTime now: {clock(time.now())?} UTC"]
+  for fact in sight.facts { parts += [f"## {fact.name}", f"  {inset(fact.text)}"] }
   Ok(parts.join("\n\n") + "\n")
 }
 
@@ -139,6 +139,18 @@ proc lay_tools(settings: config.Config, desk: Path, number: Int) {
   (desk / "tools.json").write_atomic(json.encode({mcpServers: {boss: server}})?)
 }
 
+proc runner(settings: config.Config) -> Result[List[Str], Error] {
+  if let chosen = settings.xfx {
+    let program = process.script_path()?.resolve()?.parent() / "boss" / "xfx.xsh"
+    return Ok([
+      applet.current_exe()?.display(), program.display(), "--", chosen.binary, chosen.provider, chosen.model,
+      chosen.effort, chosen.endpoint,
+    ])
+  }
+  return Err(error.failure("no model command is configured")) when settings.model.command.is_empty()
+  Ok(settings.model.command)
+}
+
 proc ask(settings: config.Config, number: Int, text: Str) -> Result[Str, Error] {
   # A model that outlived an earlier turn may still be starting. It must not find the tools of this one.
   let desks = settings.state / "desk"
@@ -146,7 +158,7 @@ proc ask(settings: config.Config, number: Int, text: Str) -> Result[Str, Error] 
   let desk = desks / f"{number}"
   desk.mkdir()
   lay_tools(settings, desk, number)
-  let command = settings.model.command
+  let command = runner(settings)?
   let plan = process.command_argv(
     command[0],
     command,

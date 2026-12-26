@@ -83,7 +83,7 @@ test a_worker_runs_until_boss_closes_its_work { |ctx|
   assert [entry.kind for entry in seen if entry.kind != .Action] == [store.Owner, store.Boss, store.Event, store.Quiet]
   let last = prompt(root)?
   assert "lid: Close the lid. acme/teapot, worker" in last and "waits for you (succeeded)" in last
-  assert "The worker for lid ended" in last.split("# New messages and events")[1]
+  assert "The worker for lid ended" in last.split("# Conversation")[1].split("# Your notes")[0]
   let looked = (root / f"desk/did-{(root / "desk/running").read_text()?}").read_text()?
   assert "+closed" in looked and "fix: close the lid" in looked
   time.sleep(1500ms)
@@ -217,7 +217,8 @@ test notes_and_open_work_reach_the_next_turn { |ctx|
   let _ = drive.say(scene.boss, scene.cookie, 1, "Repair the teapot.")?
   let _ = drive.until_answered(scene.boss, scene.cookie, 1)?
   let said = (root / f"desk/did-{(root / "desk/running").read_text()?}").read_text()?.split("\n")
-  assert [line for line in said if "\"isError\":true" in line].len() == 2
+  assert said.len() == 6
+  assert "lid is on its way" in said[0] and "Kept." in said[4]
   assert "2 work items are open" in said[3] and "no repository acme/kettle" in said[5]
   let _ = drive.say(scene.boss, scene.cookie, 2, "How is it?")?
   drive.until_turns(root, 2)
@@ -381,7 +382,9 @@ test an_event_outlives_a_failed_turn { |ctx|
     break when [entry for entry in drive.log(scene.boss, scene.cookie)? if entry.kind == .Boss].len() == 2
     time.sleep(20ms)
   }
-  let fresh = prompt(root)?.split("# New messages and events")[1]
+  let conversation = prompt(root)?.split("# Conversation")[1].split("# Your notes")[0]
+  assert "The worker for lid ended" in conversation and "Again?" in conversation
+  let fresh = conversation.split("I could not answer")[1]
   assert "The worker for lid ended" in fresh and "Again?" in fresh and "Well?" not in fresh
 }
 

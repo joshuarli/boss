@@ -3,8 +3,11 @@
 use env
 use toml
 
-## How to run a model turn. The prompt arrives on standard input and the reply is standard output.
+## How to run a model turn with an optional command. The prompt arrives on standard input and the reply is standard output.
 export type Model = {command: List[Str], timeout_seconds: Int}
+
+## Run one model turn through XFX's ACP server.
+export type Xfx = {binary: Str, provider: Str, model: Str, effort: Str, endpoint: Str}
 
 ## A read-only command whose output goes into every prompt.
 export type Fact = {name: Str, command: List[Str]}
@@ -13,21 +16,22 @@ export type Fact = {name: Str, command: List[Str]}
 ## many work items may be open at once, and `look_seconds` is how often Boss looks at a running worker.
 export type Workers = {command: List[Str], repositories: List[Path], most: Int, look_seconds: Int}
 
-type StoredWorkers = {command: List[Str], repositories: List[Str], most: Int, look_seconds: Int}
-
 ## How Boss inspects and merges pull requests. `view` prints one JSON object with `state` (open, closed or merged) and
 ## `head`; `merge` merges at the given head commit. Each word may contain `{repository}`, `{pull}` and `{head}`.
 export type Merge = {view: List[Str], merge: List[Str]}
 
+type StoredModel = {command: List[Str]?, timeout_seconds: Int}
+type StoredWorkers = {command: List[Str], repositories: List[Str], most: Int, look_seconds: Int}
 type Stored = {
-  origin: Str, listen: Str, state: Str, orders: Str, model: Model, workers: StoredWorkers, facts: List[Fact]?, merge: Merge?,
+  origin: Str, listen: Str, state: Str, orders: Str, model: StoredModel, xfx: Xfx?, workers: StoredWorkers,
+  facts: List[Fact]?, merge: Merge?,
 }
 
 ## Checked settings. `host` is the name and port that a browser sends for `origin`, and `file` is where the settings are.
 ## `merge` is null when merging is off.
 export type Config = {
-  file: Path, origin: Str, host: Str, address: Str, port: Int, state: Path, orders: Path, model: Model, workers: Workers,
-  facts: List[Fact], merge: Merge?,
+  file: Path, origin: Str, host: Str, address: Str, port: Int, state: Path, orders: Path, model: Model, xfx: Xfx?,
+  workers: Workers, facts: List[Fact], merge: Merge?,
 }
 
 ## The settings file cannot be used; the message says why.
@@ -41,6 +45,19 @@ proc located(word: Str, beside: Path) -> Result[Path, Error] {
   Ok(beside / word)
 }
 
+proc checked_xfx(file: Path, xfx: Xfx) -> Result[Xfx, Error] {
+  return Err(invalid(f"{file}: xfx.binary is empty")) when xfx.binary.trim() == ""
+  return Err(invalid(f"{file}: xfx.provider is empty")) when xfx.provider.trim() == ""
+  return Err(invalid(f"{file}: xfx.model is empty")) when xfx.model.trim() == ""
+  return Err(invalid(f"{file}: xfx.effort is empty")) when xfx.effort.trim() == ""
+  return Err(invalid(f"{file}: xfx.endpoint is empty")) when xfx.endpoint.trim() == ""
+  return Err(invalid(f"{file}: xfx.effort must be low, medium, high, xhigh or max")) unless xfx.effort in [
+    "low", "medium", "high", "xhigh", "max",
+  ]
+  return Err(invalid(f"{file}: xfx.endpoint must be a loopback http://127.0.0.1:PORT/v1 address")) unless rx"^http://127\.0\.0\.1:[1-9][0-9]{0,4}/v1$".matches(xfx.endpoint)
+  Ok(xfx)
+}
+
 ## Read and check FILE. Relative paths in it start at its own directory.
 export proc read(file: Path) -> Result[Config, Error] {
   let stored = toml.read(file)?.require_exact(Stored) ?? {
@@ -50,8 +67,12 @@ export proc read(file: Path) -> Result[Config, Error] {
   return Err(invalid(f"{file}: origin must look like https://boss.example.net, or http://localhost:PORT to try it on the host")) when origin.is_empty()
   let listen = rx"^(127\.0\.0\.1):([0-9]{1,5})$".captures(stored.listen)
   return Err(invalid(f"{file}: listen must be 127.0.0.1:PORT; put an HTTPS proxy in front")) when listen.is_empty() or listen[2] as Int > 65535
-  return Err(invalid(f"{file}: model.command is empty")) when stored.model.command.is_empty()
+  let command = stored.model.command ?? []
+  return Err(invalid(f"{file}: model.command is empty")) when command.is_empty() and stored.xfx == null
+  return Err(invalid(f"{file}: set either model.command or xfx, not both")) when !command.is_empty() and stored.xfx != null
   return Err(invalid(f"{file}: model.timeout_seconds must be positive")) when stored.model.timeout_seconds < 1
+  var xfx: Xfx? = null
+  if let chosen = stored.xfx { xfx = checked_xfx(file, chosen)? }
   let workers = stored.workers
   return Err(invalid(f"{file}: workers.command is empty")) when workers.command.is_empty()
   return Err(invalid(f"{file}: workers.most and workers.look_seconds must be positive")) when workers.most < 1 or workers.look_seconds < 1
@@ -74,7 +95,8 @@ export proc read(file: Path) -> Result[Config, Error] {
     port: listen[2] as Int,
     state: located(stored.state, beside)?,
     orders:,
-    model: stored.model,
+    model: Model(command:, timeout_seconds: stored.model.timeout_seconds),
+    xfx:,
     workers: Workers(
       command: workers.command,
       repositories:,
