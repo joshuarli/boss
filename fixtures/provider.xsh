@@ -1,8 +1,8 @@
 #!/usr/bin/env xsh
 ##! A scripted Chat Completions provider for Boss tests. It serves on loopback, writes its port to CONTROL/port, and
 ##! scripts each Boss turn from CONTROL/acts (a list of Boss tool calls, taken only by a turn whose desk started
-##! after they were written), CONTROL/hold, CONTROL/fail and CONTROL/quiet. It records prompts, prefix sizes and
-##! tool results in CONTROL.
+##! after they were written), CONTROL/say (the reply text for one turn), CONTROL/hold, CONTROL/fail and
+##! CONTROL/quiet. It records prompts, prefix sizes and tool results in CONTROL.
 
 use bytes
 use fs
@@ -175,7 +175,7 @@ proc handle(control: Path, peer: TcpConnection) {
       }
     }
   }
-  var scripted: Str? = null
+  var scripted = null
   if !has_assistant {
     let lines = ((control / "starting").read_text() ?? "").trim().split("\n")
     if lines.is_empty() or lines[0] == "" { fail "the scripted provider saw no starting pid" }
@@ -199,7 +199,7 @@ proc handle(control: Path, peer: TcpConnection) {
       return Ok(())
     }
     if !acts.is_empty() {
-      if scripted != null { (control / f"say-{run_id}").write_atomic(scripted ?? "") }
+      if scripted != null { (control / f"say-{run_id}").write_atomic(scripted) }
       let rows: List[Any] = collect {
         for index in range(acts.len()) {
           let act = acts[index]

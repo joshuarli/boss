@@ -395,7 +395,7 @@ test an_event_failure_notice_is_deduplicated_and_cleared { |ctx|
   drive.report(root, ended())
   drive.until_text(root / "err", "a turn failed")
   let notice = drive.until_said(scene.boss, scene.cookie, .Notice, "keeps failing")?
-  assert "out of quota" in notice.body and notice.answers == null
+  assert "the model command failed" in notice.body and notice.answers == null
   let before = drive.turns(root)?
   process.kill(scene.boss.process.pid, "KILL")
   let _ = wait scene.boss.process
@@ -426,7 +426,7 @@ test an_event_failure_notice_is_deduplicated_and_cleared { |ctx|
   let asked = drive.say(boss, scene.cookie, 2, "Well?")?
   let seq = json.decode(asked.text)?.require(drive.Kept)?.seq
   let failed = drive.until_answered(boss, scene.cookie, seq)?[-1]
-  assert failed.kind == .Failure and "out of quota" in failed.body
+  assert failed.kind == .Failure and "the model command failed" in failed.body
   time.sleep(300ms)
   assert [entry for entry in drive.log(boss, scene.cookie)? if entry.kind == .Notice].is_empty()
 }

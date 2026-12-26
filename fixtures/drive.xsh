@@ -85,7 +85,8 @@ merge = ["{xsh}", "{forge}", "{root / "bench"}", "merge", "{{repository}}", "{{p
   let port = (desk / "port").read_text()?.trim() as Int
   let wrapper = root / "xfx-runner"
   wrapper.write(f"""#!/bin/sh
-printf '%s\n%s\n' "$$" "$PWD" > '{desk}/starting'
+printf '%s\n' "$$" > '{desk}/starting'
+pwd >> '{desk}/starting'
 exec '{xfx}' "$@"
 """, mode: 0o700)
   let file = root / "boss.toml"
