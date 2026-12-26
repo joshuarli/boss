@@ -4,9 +4,17 @@ This is the only plan for this repository and the place to resume work.
 
 ## Status
 
-Planned 2026-12-25. **Stage 1 runs on the owner's host since 2026-12-26, behind the HTTPS edge.** Next: the owner adds the DNS record and pairs the phone, then stage 2 starts.
+Planned 2026-12-25. **Stages 1 and 2 are built and run on the owner's host since 2026-12-26, behind the HTTPS edge.** Next: the owner pairs the phone, then stage 3 starts.
 
-What stage 1 has: the chat log, pairing, the page, and turns that a fresh Claude Code run answers without tools. The tests pass on macOS arm64 and Linux x86-64. On the host, a killed service came back and the open page went on by itself, and a backup was restored. What it does not have yet: a run on a real iPhone, and access to entries older than the newest 200.
+What works: the chat log, pairing, the page, and turns that a fresh Claude Code run answers with Boss's own tools only. Boss starts, answers, steers, stops and closes workers, keeps notes and sets timers. The tests pass on macOS arm64 and Linux x86-64.
+
+What was tried with the real model and the real bridge on the host: a scout answered a question about a repository, and a worker made a change with a test and opened a pull request, which Boss checked and reported. The service was killed seconds after a start, and one worker went on. A kill during a start is covered only by the tests.
+
+What is missing:
+
+- A run on a real iPhone, and access to entries older than the newest 200.
+- The owner sees an event on the page, but not that Boss keeps failing to handle it. That reaches only the service's log until the owner writes.
+- When a work item breaks through a fault in Boss's own code, a kill at that moment can lose the notice. So can five unclean restarts at the same step.
 
 ## Goal
 
@@ -51,11 +59,11 @@ One XSH service, supervised by the host's init system, listening on loopback beh
 - **Page.** Static HTML, CSS and a little JavaScript. It asks for everything after the last entry it has, and the server holds the request until there is something. The page keeps no state that matters.
 - **Turns.** Each wake starts a fresh model session. Its prompt is built from the standing orders, open work items, the project's notes, recent chat and the new events. The conversation is not the memory. Turns run one at a time, with owner messages first.
 - **Prompt order (stage 5).** What stays the same goes first: orders, rules, then the conversation. Facts and the time go last, because a change ends what the provider can reuse. Claude Code marks no reusable part inside one message, so the order does not matter before. Turns still share no session: a turn that needs nothing from the one before it can be killed and run again.
-- **Wakes.** An owner message, a timer, or `subagent-bridge campaign wait`, which waits for a worker without using a model.
-- **Work items (from stage 2).** Each is one xd task, from the worker's start through review and approval to merge. A project is its work items and notes, not a standing agent.
+- **Wakes.** An owner message, a timer, or a worker that ended or asks something. While a worker runs, Boss looks at it with `subagent-bridge status` at a configured interval, which uses no model and also lets the bridge move on to its next provider.
+- **Work items.** Each is one xd task, from the worker's start until Boss closes it. Stage 3 adds approval and merge. The task waits for one signal at a time, either news from the worker or an instruction from Boss; the first one counts, and the other is told so. A project is its work items and notes, not a standing agent.
 - **Facts.** The owner's configuration names read-only commands. Boss runs them before each turn and puts their output in the prompt.
-- **Tools (from stage 2).** The model gets no shell. Boss serves it a small MCP server: start, steer, answer or stop a worker, read status, save a note, set a timer, ask for approval. Boss carries out each effect and records it.
-- **Crashes.** xd tracks the effects that could be repeated by mistake: starting a worker and merging. An interrupted turn runs again and sees what the first attempt recorded.
+- **Tools.** The model gets no shell. Boss serves it a small MCP server: start, steer, answer, stop or close a worker, look at its report and changes, save a note, set a timer. Stage 3 adds asking for approval. Boss carries out each effect and records it. A turn that was replaced can no longer act.
+- **Crashes.** xd tracks the effects that could be repeated by mistake: starting a worker, telling it something and, from stage 3, merging. Boss gives each start its own parent ID, which the bridge saves before it launches the worker, so an interrupted start is found again. A message to a worker cannot be found again; Boss reports that it may have arrived. An interrupted turn runs again and sees what the first attempt recorded.
 
 ### Trust
 
@@ -79,7 +87,6 @@ Tests drive the real service with a scripted model and fixture workers.
 
 ## Check before the stage that needs it
 
-- Stage 2: the bridge's listings expose the parent ID that boss sets when it starts a worker. Without it, boss cannot find a worker whose start was interrupted.
 - Stage 3: XSH can send a web push that an iPhone shows. The push says only that Boss needs the owner and carries no content.
 
 ## Decisions
@@ -93,7 +100,4 @@ Settled by the owner on 2026-12-25:
 Settled on 2026-12-26:
 
 4. **xd in production.** Boss may use xd for work items from stage 2, as xd's roadmap requires the owner to approve. Boss builds no worker lifecycle of its own.
-
-Open:
-
-- **Standing orders (before stage 2).** The commission in usr assumes River Pilot's warps and cards. The owner's configuration needs a version for boss with the same limits: merges, default branches, production, infrastructure, spending and messages to other people all need approval.
+5. **Workers open pull requests, the owner merges.** Until stage 3 has approvals, Boss reports a finished pull request and does not merge. The standing orders in usr also keep default branches, production, infrastructure, releases, spending, deleting work and messages to other people with the owner.
