@@ -16,14 +16,15 @@ use time
 use xd.gate
 
 const DIFF_SIZE = 60000
+# In bytes. xd keeps a text with its work item, and refuses more than 65,536 bytes of JSON.
 const TEXT_SIZE = 20000
 const NOTE_SIZE = 4000
 const NOTES = 50
-const TIERS = ["scout", "mechanic", "worker", "expert"]
 
-type StartWorker = {name: Str, repository: Str, tier: Str, title: Str, brief: Str, paths: List[Str], proof: Str, stop_on: List[Str]}
+type StartWorker = {name: Str, repository: Str, tier: bridge.Tier, title: Str, brief: Str, paths: List[Str], proof: Str, stop_on: List[Str]}
 type Named = {name: Str}
 type Instruction = {name: Str, text: Str}
+type Answer = {name: Str, text: Str, question: Str?}
 type SetTimer = {minutes: Int, text: Str}
 
 let settings = config.read(fp"{args.get(0)?}")?
@@ -36,15 +37,14 @@ pure clipped(text: Str, limit: Int) -> Str {
 }
 
 pure fitting(text: Str, limit: Int) -> Result[Str, Error] {
-  return Err(unfit(f"the text is longer than {limit} characters")) when text.count_chars() > limit
+  return Err(unfit(f"the text is longer than {limit} bytes")) when text.byte_len() > limit
   Ok(text)
 }
 
 proc start_worker(call: mcp.Call) -> Result[Map[Any], Error] {
   let asked = call.args.require(StartWorker)?
   return Err(unfit("a name has 1 to 40 lowercase letters, digits and hyphens, and starts with a letter")) unless rx"^[a-z][a-z0-9-]{0,39}$".matches(asked.name)
-  return Err(unfit(f"the tier is one of {TIERS.join(", ")}")) unless asked.tier in TIERS
-  return Err(unfit("a scout changes nothing, so its paths are empty; every other worker needs the paths it may change")) when asked.tier == "scout" != asked.paths.is_empty()
+  return Err(unfit("a scout changes nothing, so its paths are empty; every other worker needs the paths it may change")) when asked.tier == .Scout != asked.paths.is_empty()
   return Err(unfit(f"there is no repository {asked.repository}")) unless asked.repository in bridge.repositories(settings.workers)?
   let visit = work.enter(settings.state, turn)?
   defer { let _ = gate.leave(visit) }
@@ -68,19 +68,24 @@ proc look(call: mcp.Call) -> Result[Map[Any], Error] {
   Ok(mcp.text(f"Status: {status}\n\nChanges since {lane.base}:\n\n{clipped(bridge.changes(lane)?, DIFF_SIZE)}"))
 }
 
-proc instruct(act: work.Act, args: Map[Any]) -> Result[Map[Any], Error] {
-  let asked = args.require(Instruction)?
+proc instruct(act: work.Act, asked: Answer) -> Result[Map[Any], Error] {
   let visit = work.enter(settings.state, turn)?
   defer { let _ = gate.leave(visit) }
-  work.instruct(visit.db, asked.name, act, fitting(asked.text, TEXT_SIZE)?)
+  work.instruct(visit.db, asked.name, act, asked.question, fitting(asked.text, TEXT_SIZE)?)
   Ok(mcp.text("Accepted. The log will show the outcome, and an event wakes you if it fails."))
 }
 
-proc tell_worker(call: mcp.Call) -> Result[Map[Any], Error] { instruct(.Tell, call.args) }
+proc tell_worker(call: mcp.Call) -> Result[Map[Any], Error] { instruct(.Tell, call.args.require()?) }
 
-proc stop_worker(call: mcp.Call) -> Result[Map[Any], Error] { instruct(.Stop, call.args) }
+proc stop_worker(call: mcp.Call) -> Result[Map[Any], Error] {
+  let asked = call.args.require(Instruction)?
+  instruct(.Stop, Answer(question: null, ...asked))
+}
 
-proc close_work(call: mcp.Call) -> Result[Map[Any], Error] { instruct(.Close, call.args) }
+proc close_work(call: mcp.Call) -> Result[Map[Any], Error] {
+  let asked = call.args.require(Instruction)?
+  instruct(.Close, Answer(question: null, ...asked))
+}
 
 proc write_note(call: mcp.Call) -> Result[Map[Any], Error] {
   let asked = call.args.require(Instruction)?
@@ -121,9 +126,9 @@ scout reads files only and runs no commands, so its proof is what its report mus
     start_worker, input: json.schema(StartWorker)),
   mcp.tool("look", "Read the full status of a work item's worker and every change it made. Do this before you judge its work.",
     look, input: json.schema(Named)),
-  mcp.tool("tell_worker", """Send text to the worker of a work item. It answers the worker's open question, corrects it while
-it runs, or continues it after it ended. A worker can be corrected twice and continued a few times.""",
-    tell_worker, input: json.schema(Instruction)),
+  mcp.tool("tell_worker", """Send text to the worker of a work item. It corrects the worker while it runs, or continues it after
+it ended. To answer a question, give its ID as question; a worker that asks takes nothing else. A worker can be corrected twice and continued a few times.""",
+    tell_worker, input: json.schema(Answer)),
   mcp.tool("stop_worker", "End the running worker of a work item. text: why. Its changes stay.", stop_worker, input: json.schema(Instruction)),
   mcp.tool("close_work", """Close a work item whose worker has ended. text: the result in one or two sentences. The branch
 stays, and the worktree goes when everything in it is pushed. Nothing is merged.""",

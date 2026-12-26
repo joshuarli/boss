@@ -14,10 +14,15 @@ const GIT_TIME = 180s
 const OUTPUT_SIZE = 67108864
 const PARENT = "USR_BRIDGE_PARENT_ID"
 const TREES = ".work/wt"
+# No worker runs in these states, but the bridge keeps the worktree for one until it is told to let go.
+const HELD = ["blocked_admission", "blocked_partial_work", "blocked_fallback"]
+
+## How hard the work is. A scout only reads.
+export enum Tier: Str { Scout = "scout", Mechanic = "mechanic", Worker = "worker", Expert = "expert" }
 
 ## What a worker has to do. `paths` are the only files it may change and `proof` is the check that shows it is done.
 export type Job = {
-  repository: Str, tier: Str, title: Str, brief: Str, paths: List[Str], proof: Str, stop_on: List[Str],
+  repository: Str, tier: Tier, title: Str, brief: Str, paths: List[Str], proof: Str, stop_on: List[Str],
 }
 
 ## A started worker: its bridge session, its own worktree and branch, and the commit they began at.
@@ -34,6 +39,7 @@ export type Report = {
 }
 
 type Session = {id: Str, admitting_parent: Str, worktree: Str, base_revision: Str}
+type Release = {released: Bool, note: Str}
 
 ## The bridge or Git refused; the message is what it said.
 export error BridgeError = Refused
@@ -53,6 +59,9 @@ proc git(place: Path, words: List[Str]) -> Result[Str, Error] {
 
 ## Whether the worker still works, so that nobody has to do anything.
 export pure busy(status: Report) -> Bool { status.attention == "active" }
+
+## Whether the worker is gone for good unless somebody continues it.
+export pure ended(status: Report) -> Bool { status.pending_questions.is_empty() and status.attention in ["finished", "gone"] }
 
 ## The checkouts that workers may use, by the owner and name in the address of their `origin`.
 export proc repositories(workers: config.Workers) -> Result[Map[Path], Error] {
@@ -102,20 +111,22 @@ proc prepare(desk: Path, place: Path, name: Str) -> Result[Str, Error] {
     excluded.write_atomic((excluded.read_text() ?? "") + "\n.work/\n")
   }
   if !(tree / ".git").exists() {
-    let _ = git(place, ["worktree", "prune"])?
+    # A killed attempt can leave Git's record of this worktree without its directory, which `--force` replaces.
     let words = if known { [tree.display(), branch] } else { ["--no-track", "-b", branch, tree.display(), base] }
-    let _ = git(place, ["worktree", "add", "--quiet", "--no-checkout", @words])?
+    let _ = git(place, ["worktree", "add", "--force", "--quiet", "--no-checkout", @words])?
   }
   let _ = git(tree, ["reset", "--quiet", "--hard", base])?
   ready.write_atomic("")
   Ok(base)
 }
 
+proc listed(workers: config.Workers, place: Path) -> Result[List[Map[Any]], Error] {
+  Ok(json.decode(call([@workers.command, "campaign", "list", "--json", place.display()], LOOK_TIME)?)?.require()?)
+}
+
 ## The worker that was started with KEY, or null.
 export proc find(workers: config.Workers, key: Str, name: Str, job: Job) -> Result[Lane?, Error] {
-  let place = place_of(workers, job.repository)?
-  let listed = json.decode(call([@workers.command, "campaign", "list", "--json", place.display()], LOOK_TIME)?)?.require(List[Map[Any]])?
-  for item in listed {
+  for item in listed(workers, place_of(workers, job.repository)?)? {
     continue unless (item.get("admitting_parent") ?? null) == key
     let session = item.require(Session)?
     return Ok(Lane(session: session.id, worktree: session.worktree, branch: branch_of(name), base: session.base_revision))
@@ -135,7 +146,7 @@ export proc start(workers: config.Workers, desk: Path, key: Str, name: Str, job:
     base_revision: base, writable_paths: job.paths, acceptance_proof: job.proof, attempt_limit: 2, stop_on: job.stop_on,
   })?)
   brief.write_atomic(job.brief)
-  let words = ["start", tree_of(place, name).display(), job.title, job.tier, scope.display(), brief.display()]
+  let words = ["start", tree_of(place, name).display(), job.title, f"{job.tier}", scope.display(), brief.display()]
   let answer = call([@workers.command, @words], START_TIME, extra: {[PARENT]: bytes.from_text(key)})
   # A refusal can still leave a session behind, and a start that Boss lost sight of can have won the worktree.
   let started = find(workers, key, name, job)?
@@ -149,15 +160,18 @@ export proc status(workers: config.Workers, lane: Lane) -> Result[Report, Error]
   Ok(json.decode(call([@workers.command, "status", lane.worktree, lane.session], LOOK_TIME)?)?.require()?)
 }
 
-## Pass TEXT on: as the answer to a question, as a correction of a running worker, or to continue one that ended.
-## Returns which of these it was.
-export proc tell(workers: config.Workers, desk: Path, lane: Lane, text: Str) -> Result[Str, Error] {
+## Pass TEXT on: as the answer to QUESTION, as a correction of a running worker, or to continue one that ended. Returns
+## which of these it was. A worker that asks takes nothing but an answer to a question it still has.
+export proc tell(workers: config.Workers, desk: Path, lane: Lane, question: Str?, text: Str) -> Result[Str, Error] {
   let now = status(workers, lane)?
+  let open = [asked.id for asked in now.pending_questions]
+  return Err(refused(f"it no longer asks {question}")) when question != null and question not in open
+  return Err(refused(f"it waits for an answer to {open.join(", ")}")) when question == null and !open.is_empty()
   let message = desk / "message.md"
   message.write_atomic(text)
   let target = [lane.worktree, lane.session]
-  if !now.pending_questions.is_empty() {
-    let _ = call([@workers.command, "reply", @target, now.pending_questions[0].id, message.display()], START_TIME)?
+  if question != null {
+    let _ = call([@workers.command, "reply", @target, question, message.display()], START_TIME)?
     return Ok("answered")
   }
   let verb = if busy(now) { "steer" } else { "resume" }
@@ -181,16 +195,34 @@ export proc changes(lane: Lane) -> Result[Str, Error] {
   Ok(parts.join("\n\n"))
 }
 
+# Fails unless the worker has ended, and frees a worktree that the bridge only holds for one. Returns whether the bridge
+# still knows the session: it forgets one that it never admitted.
+proc let_go(workers: config.Workers, place: Path, lane: Lane) -> Result[Bool, Error] {
+  let now = match status(workers, lane) {
+    Ok(report) => report
+    Err(problem) => {
+      let known = [item for item in listed(workers, place)? if (item.get("id") ?? null) == lane.session]
+      return if known.is_empty() { Ok(false) } else { Err(problem) }
+    }
+  }
+  return Ok(true) when ended(now)
+  return Err(refused(f"the worker has not ended ({now.state}); stop it first")) when !now.pending_questions.is_empty() or now.state not in HELD
+  let answer = json.decode(call([@workers.command, "cancel", lane.worktree, lane.session], START_TIME)?)?.require(Release)?
+  return Err(refused(answer.note)) unless answer.released
+  Ok(true)
+}
+
 ## Remove the worktree of an ended worker when everything in it is pushed. Returns why it stays, or null once it is gone.
 export proc leave(workers: config.Workers, lane: Lane) -> Result[Str?, Error] {
   let tree = fp"{lane.worktree}"
+  var known = true
   if tree.exists() {
-    return Err(refused("the worker still runs; stop it first")) when busy(status(workers, lane)?)
     let place = fp"{git(tree, ["rev-parse", "--path-format=absolute", "--git-common-dir"])?}".parent()
+    known = let_go(workers, place, lane)?
     return Ok("it has uncommitted changes") when git(tree, ["status", "--porcelain", "--untracked-files=all"])? != ""
     return Ok("it has commits that are not pushed") when git(tree, ["for-each-ref", "--contains", "HEAD", "--format=x", "refs/remotes"])? == ""
     let _ = git(place, ["worktree", "remove", lane.worktree])?
   }
-  let _ = call([@workers.command, "campaign", "ack", lane.session], LOOK_TIME)?
+  if known { let _ = call([@workers.command, "campaign", "ack", lane.session], LOOK_TIME)? }
   Ok(null)
 }

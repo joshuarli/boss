@@ -1,6 +1,7 @@
 ##! A scripted worker bridge that keeps its sessions in BENCH. BENCH/ID.status is what a session reports, and a test
 ##! writes it. BENCH/launched gets a line for each worker, and BENCH/calls one for each instruction. `start` waits while
 ##! BENCH/hold-before exists, before it takes the worktree, and while BENCH/hold-after exists, once the worker runs.
+##! `resume` waits while BENCH/hold-resume exists, once the worker goes on. `campaign list` fails while BENCH/blind exists.
 
 use fs
 use json
@@ -46,6 +47,10 @@ proc admit(bench: Path, tree: Str, title: Str, tier: Str, scope: Str, brief: Str
 let bench = fp"{args[0]}"
 match args[1..] {
   ["campaign", "list", "--json", _] => {
+    if (bench / "blind").exists() {
+      eprint "the list cannot be read"
+      exit 1
+    }
     let files = fs.children(bench)? |> where .name.ends_with(".session")
     print f"[{[file.path.read_text()? for file in files].join(",")}]"
   }
@@ -59,10 +64,12 @@ match args[1..] {
   [verb, _, id, text] => {
     append(bench / "calls", f"{verb} {fp"{text}".read_text()?}")
     (bench / f"{id}.status").write_atomic(RUNNING)
+    held(bench, "hold-resume")
   }
   ["cancel", _, id] => {
     append(bench / "calls", "cancel")
     (bench / f"{id}.status").write_atomic("""{"state":"cancelled","attention":"finished","pending_questions":[]}""")
+    print "{\"released\":true,\"note\":\"\"}"
   }
   else => {
     eprint "unknown command"

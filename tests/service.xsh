@@ -70,7 +70,7 @@ test a_message_is_kept_once_and_answered_once { |ctx|
   let prompts = fs.children(root / "desk")? |> where .name.starts_with("prompt-")
   assert prompts.len() == 1
   let prompt = prompts[0].path.read_text()?
-  for part in ["Guard the teapot.", "## Kettle\n\nboiling", "## Missing\n\nUnavailable:"] { assert part in prompt, part }
+  for part in ["Guard the teapot.", "## Kettle\n\n  boiling", "## Missing\n\n  Unavailable:"] { assert part in prompt, part }
 }
 
 test a_waiting_page_is_told_at_once_while_others_are_served { |ctx|

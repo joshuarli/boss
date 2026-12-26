@@ -191,9 +191,9 @@ export proc launched(root: Path) -> Result[List[Str], Error] {
   Ok([name for name in ((root / "bench/launched").read_text() ?? "").split("\n") if name != ""])
 }
 
-## Say what the only session does now.
-export proc report(root: Path, status: Map[Any]) {
-  (root / f"bench/{launched(root)?[0]}.status").write_atomic(json.encode(status)?)
+## Say what a session does now, by default the first one that started.
+export proc report(root: Path, status: Map[Any], number = 0) {
+  (root / f"bench/{launched(root)?[number]}.status").write_atomic(json.encode(status)?)
 }
 
 ## How often the model ran.
