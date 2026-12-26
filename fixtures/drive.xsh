@@ -58,7 +58,10 @@ export proc xfx_binary() -> Result[Path, Error] {
 }
 
 ## Write a settings file and everything it names below ROOT, and start the scripted provider.
-export proc settings(xsh: Path, root: Path, extra = "", merge = true) -> Result[Path, Error] {
+export proc settings(
+  xsh: Path, root: Path, extra = "", merge = true, workers_env: List[Str] = [], xfx_provider = "omlx",
+  xfx_model = "local-model", xfx_extra = "",
+) -> Result[Path, Error] {
   for place in ["desk", "bench", "checkouts"] { (root / place).mkdir() }
   (root / "orders.md").write("Guard the teapot.\n")
   let merging = if merge {
@@ -89,6 +92,8 @@ printf '%s\n' "$$" > '{desk}/starting'
 pwd >> '{desk}/starting'
 exec '{xfx}' "$@"
 """, mode: 0o700)
+  let names_text = [f"\"{name}\"" for name in workers_env].join(", ")
+  let workers_env_line = if names_text == "" { "" } else { f"env = [{names_text}]" }
   let file = root / "boss.toml"
   file.write(f"""origin = "{ORIGIN}"
 listen = "127.0.0.1:0"
@@ -100,16 +105,18 @@ timeout_seconds = 60
 
 [xfx]
 binary = "{wrapper}"
-provider = "omlx"
-model = "local-model"
+provider = "{xfx_provider}"
+model = "{xfx_model}"
 effort = "low"
 endpoint = "http://127.0.0.1:{port}/v1"
+{xfx_extra}
 
 [workers]
 command = ["{xsh}", "{p"fixtures/bridge.xsh".resolve()?}", "--", "{root / "bench"}"]
 repositories = ["{root / "checkouts"}"]
 most = 2
 look_seconds = 1
+{workers_env_line}
 {merging}
 [[facts]]
 name = "Kettle"
@@ -122,13 +129,21 @@ command = ["/no/such/program"]
   Ok(file)
 }
 
-## Start the service and wait until it listens.
-export proc start(xsh: Path, root: Path) -> Result[Running, Error] {
+## Start the service and wait until it listens. ENV adds to the environment the service starts with.
+export proc start(xsh: Path, root: Path, env_map: Map[Str, Str] = {}) -> Result[Running, Error] {
   let out = root / "out"
   out.write("")
   let file = root / "boss.toml"
   let err = root / "err"
-  let service = spawn run $xsh main.xsh -- serve $file > $out 2>> $err ?
+  let service = if env_map.is_empty() {
+    spawn run $xsh main.xsh -- serve $file > $out 2>> $err ?
+  } else {
+    let extra = {[key]: bytes.from_text(value) for {key, value} in env_map}
+    let plan = process.command_argv(
+      f"{xsh}", [f"{xsh}", "main.xsh", "--", "serve", f"{file}"], stdout: out, stderr: err, stderr_append: true, env: extra,
+    )
+    spawn plan?
+  }
   for _ in range(1500) {
     break when "\n" in out.read_text()?
     time.sleep(20ms)

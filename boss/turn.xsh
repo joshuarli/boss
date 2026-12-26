@@ -142,9 +142,11 @@ proc lay_tools(settings: config.Config, desk: Path, number: Int) {
 proc runner(settings: config.Config) -> Result[List[Str], Error] {
   if let chosen = settings.xfx {
     let program = process.script_path()?.resolve()?.parent() / "boss" / "xfx.xsh"
+    var key = ""
+    if let path = chosen.key_file { key = f"{path}" }
     return Ok([
       applet.current_exe()?.display(), program.display(), "--", chosen.binary, chosen.provider, chosen.model,
-      chosen.effort, chosen.endpoint,
+      chosen.effort, chosen.endpoint, chosen.protocol, key,
     ])
   }
   return Err(error.failure("no model command is configured")) when settings.model.command.is_empty()

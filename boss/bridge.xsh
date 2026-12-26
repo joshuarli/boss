@@ -3,6 +3,7 @@
 
 use boss.config
 use bytes
+use env
 use fs
 use json
 use process
@@ -16,6 +17,11 @@ const PARENT = "USR_BRIDGE_PARENT_ID"
 const TREES = ".work/wt"
 # No worker runs in these states, but the bridge keeps the worktree for one until it is told to let go.
 const HELD = ["blocked_admission", "blocked_partial_work", "blocked_fallback"]
+# What the worker bridge gets from Boss's environment: names that hold no credentials.
+const KEPT = [
+  "PATH", "HOME", "USER", "LOGNAME", "SHELL", "TERM", "TMPDIR", "LANG", "TZ", "XDG_CACHE_HOME", "XDG_CONFIG_HOME",
+  "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_RUNTIME_DIR",
+]
 
 ## How hard the work is. A scout only reads.
 export enum Tier: Str { Scout = "scout", Mechanic = "mechanic", Worker = "worker", Expert = "expert" }
@@ -46,15 +52,44 @@ export error BridgeError = Refused
 
 pure refused(why: Str) -> Error { BridgeError.Refused(why) }
 
-proc call(argv: List[Str], limit: Duration, extra: Map[Bytes] = {}) -> Result[Str, Error] {
-  let plan = process.command_argv(argv[0], argv, stdin: b"", timeout: limit, env: extra)
+pure bridge_keeps(name: Str, extra: List[Str]) -> Bool {
+  return true when name in KEPT or name in extra
+  name.starts_with("LC_") or name.starts_with("USR_")
+}
+
+## The environment of the worker bridge: the safe names plus those the owner listed in `workers.env`. Every other
+## variable, credentials included, stays in the process of Boss, which runs the facts and the merge command.
+export proc bridge_env(workers: config.Workers) -> Result[Map[Str, Bytes], Error] {
+  var kept: Map[Str, Bytes] = {}
+  for item in env.entries()? {
+    let name = item.name.decode_lossy()
+    if bridge_keeps(name, workers.env) { kept[name] = item.value }
+  }
+  Ok(kept)
+}
+
+proc run_capture(argv: List[Str], limit: Duration, child_env: Map[Str, Bytes]?) -> Result[Str, Error] {
+  let plan = if let chosen = child_env {
+    process.command_argv(argv[0], argv, stdin: b"", timeout: limit, env: chosen, env_clear: true)
+  } else {
+    process.command_argv(argv[0], argv, stdin: b"", timeout: limit)
+  }
   let out = process.capture(plan, max_output: OUTPUT_SIZE)?
   return Err(refused((out.stderr.utf8() ?? "").trim())) unless out.status.ok
   Ok(out.stdout.utf8()?.trim())
 }
 
+# Every call to the bridge runs without the owner's environment, so neither the bridge nor the workers it starts
+# inherit a credential.
+proc call(workers: config.Workers, argv: List[Str], limit: Duration, extra: Map[Str, Bytes] = {}) -> Result[Str, Error] {
+  var child_env = bridge_env(workers)?
+  for {key, value} in extra { child_env[key] = value }
+  run_capture(argv, limit, child_env)
+}
+
+# Boss's own Git work on the checkout keeps the owner's environment (a fetch may need it).
 proc git(place: Path, words: List[Str]) -> Result[Str, Error] {
-  call(["git", "-C", place.display(), @words], GIT_TIME)
+  run_capture(["git", "-C", place.display(), @words], GIT_TIME, null)
 }
 
 ## Whether the worker still works, so that nobody has to do anything.
@@ -121,7 +156,7 @@ proc prepare(desk: Path, place: Path, name: Str) -> Result[Str, Error] {
 }
 
 proc listed(workers: config.Workers, place: Path) -> Result[List[Map[Any]], Error] {
-  Ok(json.decode(call([@workers.command, "campaign", "list", "--json", place.display()], LOOK_TIME)?)?.require()?)
+  Ok(json.decode(call(workers, [@workers.command, "campaign", "list", "--json", place.display()], LOOK_TIME)?)?.require()?)
 }
 
 ## The worker that was started with KEY, or null.
@@ -147,7 +182,7 @@ export proc start(workers: config.Workers, desk: Path, key: Str, name: Str, job:
   })?)
   brief.write_atomic(job.brief)
   let words = ["start", tree_of(place, name).display(), job.title, f"{job.tier}", scope.display(), brief.display()]
-  let answer = call([@workers.command, @words], START_TIME, extra: {[PARENT]: bytes.from_text(key)})
+  let answer = call(workers, [@workers.command, @words], START_TIME, extra: {[PARENT]: bytes.from_text(key)})
   # A refusal can still leave a session behind, and a start that Boss lost sight of can have won the worktree.
   let started = find(workers, key, name, job)?
   return Ok(started) when started != null
@@ -157,7 +192,7 @@ export proc start(workers: config.Workers, desk: Path, key: Str, name: Str, job:
 
 ## What the worker of LANE does now.
 export proc status(workers: config.Workers, lane: Lane) -> Result[Report, Error] {
-  Ok(json.decode(call([@workers.command, "status", lane.worktree, lane.session], LOOK_TIME)?)?.require()?)
+  Ok(json.decode(call(workers, [@workers.command, "status", lane.worktree, lane.session], LOOK_TIME)?)?.require()?)
 }
 
 ## Pass TEXT on: as the answer to QUESTION, as a correction of a running worker, or to continue one that ended. Returns
@@ -171,17 +206,17 @@ export proc tell(workers: config.Workers, desk: Path, lane: Lane, question: Str?
   message.write_atomic(text)
   let target = [lane.worktree, lane.session]
   if question != null {
-    let _ = call([@workers.command, "reply", @target, question, message.display()], START_TIME)?
+    let _ = call(workers, [@workers.command, "reply", @target, question, message.display()], START_TIME)?
     return Ok("answered")
   }
   let verb = if busy(now) { "steer" } else { "resume" }
-  let _ = call([@workers.command, verb, @target, message.display()], START_TIME)?
+  let _ = call(workers, [@workers.command, verb, @target, message.display()], START_TIME)?
   Ok(if verb == "steer" { "corrected" } else { "continued" })
 }
 
 ## End the worker of LANE. Its worktree stays as it is.
 export proc stop(workers: config.Workers, lane: Lane) -> Result[Unit, Error] {
-  let _ = call([@workers.command, "cancel", lane.worktree, lane.session], START_TIME)?
+  let _ = call(workers, [@workers.command, "cancel", lane.worktree, lane.session], START_TIME)?
   Ok(())
 }
 
@@ -207,7 +242,7 @@ proc let_go(workers: config.Workers, place: Path, lane: Lane) -> Result[Bool, Er
   }
   return Ok(true) when ended(now)
   return Err(refused(f"the worker has not ended ({now.state}); stop it first")) when !now.pending_questions.is_empty() or now.state not in HELD
-  let answer = json.decode(call([@workers.command, "cancel", lane.worktree, lane.session], START_TIME)?)?.require(Release)?
+  let answer = json.decode(call(workers, [@workers.command, "cancel", lane.worktree, lane.session], START_TIME)?)?.require(Release)?
   return Err(refused(answer.note)) unless answer.released
   Ok(true)
 }
@@ -223,6 +258,6 @@ export proc leave(workers: config.Workers, lane: Lane) -> Result[Str?, Error] {
     return Ok("it has commits that are not pushed") when git(tree, ["for-each-ref", "--contains", "HEAD", "--format=x", "refs/remotes"])? == ""
     let _ = git(place, ["worktree", "remove", lane.worktree])?
   }
-  if known { let _ = call([@workers.command, "campaign", "ack", lane.session], LOOK_TIME)? }
+  if known { let _ = call(workers, [@workers.command, "campaign", "ack", lane.session], LOOK_TIME)? }
   Ok(null)
 }

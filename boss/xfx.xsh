@@ -1,5 +1,5 @@
 #!/usr/bin/env xsh
-##! Run one Boss turn through XFX's ACP server. Usage: xfx.xsh -- BINARY PROVIDER MODEL EFFORT ENDPOINT
+##! Run one Boss turn through XFX's ACP server. Usage: xfx.xsh -- BINARY PROVIDER MODEL EFFORT ENDPOINT [PROTOCOL [KEY_FILE]]
 ##!
 ##! The prompt arrives on standard input, tools.json in the current directory names Boss's tools server, and the
 ##! assistant's final text goes to standard output. A private FX_HOME is prepared under the state directory for the
@@ -95,11 +95,13 @@ proc prepare_home(cwd: Path) -> Result[Path, Error] {
   Ok(home)
 }
 
-proc perform(home: Path, cwd: Path, prompt: Str, binary: Str, provider: Str, model: Str, effort: Str, endpoint: Str) -> Result[Str, Error] {
+proc perform(home: Path, cwd: Path, prompt: Str, binary: Str, provider: Str, model: Str, effort: Str, endpoint: Str, protocol: Str, key_file: Str) -> Result[Str, Error] {
   let tools = json.decode((cwd / "tools.json").read_text()?)?.require(Tools)?
   let server = tools.mcpServers.boss
   let server_args = server.args ?? []
-  let connection: Map[Any] = {protocol: "openai-chat-completions", base_url: endpoint, auth: {type: "none"}}
+  var auth: Map[Any] = {type: "none"}
+  if key_file != "" { auth = {type: "file", path: key_file} }
+  let connection: Map[Any] = {protocol: protocol, base_url: endpoint, auth: auth}
   var providers: Map[Any] = {}
   providers[provider] = connection
   var models: Map[Any] = {}
@@ -157,5 +159,7 @@ let provider = args.get(1)?
 let model = args.get(2)?
 let effort = args.get(3)?
 let endpoint = args.get(4)?
-let reply = prepare_home(cwd)? |> perform(_, cwd, prompt, binary, provider, model, effort, endpoint)?
+let protocol = args.get(5) ?? "openai-chat-completions"
+let key_file = args.get(6) ?? ""
+let reply = prepare_home(cwd)? |> perform(_, cwd, prompt, binary, provider, model, effort, endpoint, protocol, key_file)?
 print $reply

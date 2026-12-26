@@ -113,3 +113,25 @@ test a_later_turn_reads_the_unchanged_prefix_from_the_provider_cache { |ctx|
   assert first_row.prefix_hash == second_row.prefix_hash and first_row.prefix_hash != null
   assert second_row.cache_epoch != null and second_row.cache_epoch.starts_with("e1-")
 }
+
+test a_route_key_file_reaches_xfx_through_boss { |ctx|
+  let root = ctx.temp_root
+  let key = root / "route.key"
+  key.write("route-key-0123456789\n", mode: 0o600)
+  let _ = drive.settings(
+    ctx.xsh_bin, root, xfx_provider: "openrouter", xfx_model: "deepseek/deepseek-v4.1-flash-1214",
+    xfx_extra: f"key_file = \"{key}\"",
+  )?
+  let boss = drive.start(ctx.xsh_bin, root)?
+  let cookie = drive.join(ctx.xsh_bin, root, boss)?
+  let _ = drive.say(boss, cookie, 1, "first")?
+  let answered = drive.until_answered(boss, cookie, 1)?
+  assert answered.len() == 2 and answered[-1].kind == .Boss and answered[-1].answers == answered[0].seq, "the turn through the key-file route did not answer"
+}
+
+test a_missing_route_key_file_is_refused { |ctx|
+  let root = ctx.temp_root
+  let file = drive.settings(ctx.xsh_bin, root, xfx_extra: "key_file = \"/no/such/key\"")?
+  let refused = run.capture --text --timeout=20s $ctx.xsh_bin main.xsh -- pair $file
+  assert !refused.status.ok and "xfx.key_file" in refused.stderr, refused.stderr
+}

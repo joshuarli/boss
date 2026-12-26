@@ -38,8 +38,9 @@ To install a commit on a host, `dev/tree DIRECTORY` collects its files with the 
 
 Boss answers each turn in a fresh XFX session with only Boss's tools. [boss/xfx.xsh](boss/xfx.xsh) reads `tools.json` in
 the turn's desk, writes a private per-turn `FX_HOME` under the state directory, starts `xfx acp` and prints the final
-assistant text. Configure `[xfx]` in `boss.toml` (`binary`, `provider`, `model`, `effort`, `endpoint`); `[model] command`
-remains as the generic prompt-on-stdin, reply-on-stdout runner.
+assistant text. Configure `[xfx]` in `boss.toml` (`binary`, `provider`, `model`, `effort`, `endpoint`, and optionally
+`protocol` and `key_file` for a route that takes a dedicated credential file; XFX reads that file, Boss never does);
+`[model] command` remains as the generic prompt-on-stdin, reply-on-stdout runner.
 
 Live XFX model calls need the owner's approval and are gated. The tests drive the real service and real `xfx acp`
 through a scripted loopback Chat Completions provider, and need `xfx` on `PATH`.
@@ -53,6 +54,11 @@ files stay as they are.
 
 The model acts only through the tools in [tools.xsh](tools.xsh). They write down what to do, and the service does it, so a
 kill or a reboot loses nothing and starts no worker twice. [xd](https://github.com/laputa-systems/xd) keeps those steps.
+
+The bridge and the workers it starts never get Boss's environment: each bridge call runs with only `PATH`, `HOME`,
+`USER`, `LOGNAME`, `SHELL`, `TERM`, `TMPDIR`, `LANG`, `TZ`, `XDG_CACHE_HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`,
+`XDG_STATE_HOME`, `XDG_RUNTIME_DIR`, `LC_*` and `USR_*`, plus the names you list in `[workers] env`. A token exported for Boss, such as `GH_TOKEN` for the facts or the merge command,
+stays in Boss's process. Git commands Boss runs itself keep the owner's environment so a fetch can use it.
 
 ## Approvals
 
@@ -70,7 +76,9 @@ and void approvals are reported in the chat.
 [boss.example.toml](boss.example.toml) describes `[merge]`. Each word of `view` and `merge` has `{repository}`, `{pull}`
 and `{head}` replaced. `view` prints one JSON object with `state` (`open`, `closed` or `merged`) and `head`; `merge`
 merges at `{head}` and exits 0. Without `[merge]`, Boss cannot ask for or perform merges. Only an owner message from a
-paired device can approve; the model's tools and unpaired devices cannot.
+paired device can approve: Boss reads decisions from `owner` entries only, so the model's tools and replies, worker
+reports and unpaired devices cannot. The merge runs in Boss's own process with the owner's environment, the same one the
+facts use, and never in the bridge or a worker.
 
 A real iPhone run, including a Web Push notification with the browser closed, is still on the [roadmap](docs/roadmap.md).
 
@@ -99,9 +107,13 @@ example body. A check on a real iPhone remains the owner's.
 
 - **Privacy.** The model provider sees your standing orders, the recent chat, Boss's notes, the output of every fact
   command, and the changes and reports of workers.
-- **Your standing orders set the limits.** The model has no tool to approve or merge, and Boss merges only at a commit
-  you approved in chat, but its workers are ordinary coding agents with your credentials. For them a limit is an
-  instruction, not a lock.
+- **The approval boundary.** Boss enforces it for what Boss starts: the model and the workers have no tool or path to
+  approve or merge, decisions come only from your paired-device messages, each approval is bound to one pull request at
+  one commit, and the worker bridge runs without Boss's environment, so credentials exported in Boss's environment are
+  not handed to workers. Workers are still ordinary coding agents running as your user on the host, and can read what
+  your user can read: git and gh credentials in files, your SSH keys, the state directory. For a hard lock, run workers
+  as a separate OS user or rely on usr's admission controls. A limit written in your standing orders is an instruction,
+  not a lock.
 - **Your settings file is not a place for secrets.** It is made to live in public dotfiles. The chat and the paired
   devices are in the state directory, readable by your user alone.
 - **Backup.** Stop Boss, then run `boss backup SETTINGS DEST`. It takes Boss's lock, snapshots both databases with

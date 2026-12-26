@@ -22,6 +22,10 @@ provider = "omlx"
 model = "local-model"
 effort = "low"
 endpoint = "http://127.0.0.1:8000/v1"
+# Optional: the provider connection's wire protocol (openai-chat-completions by default, or vercel-ai-gateway for the
+# gateway route). A route that takes a dedicated credential file names it here; XFX reads the file, Boss never does.
+# protocol = "openai-chat-completions"
+# key_file = "~/.local/state/boss/route.key"
 
 # The worker bridge. Each entry of `repositories` is a checkout or a directory of checkouts, and Boss calls a checkout by the
 # owner and name in the address of its `origin`. `most` is how many work items may be open at once.
@@ -30,6 +34,10 @@ command = ["subagent-bridge"]
 repositories = ["~/repos"]
 most = 4
 look_seconds = 30
+# Names of further environment variables that the bridge and the workers it starts get from Boss's environment. They
+# always get only PATH, HOME, USER, LOGNAME, SHELL, TERM, TMPDIR, LANG, TZ, the XDG directory names, LC_* and USR_*:
+# credentials in Boss's environment stay with Boss, which runs the facts and the merge command.
+# env = ["MY_VARIABLE"]
 
 # Read-only commands. Their output goes into every prompt, so the model provider sees it.
 [[facts]]

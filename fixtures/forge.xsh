@@ -3,6 +3,7 @@
 ##! `view` prints it. `merge` appends one line to BENCH/merges, refuses unless the pull request is open at the given head,
 ##! marks it merged, and waits while BENCH/hold-merge exists.
 
+use env
 use fs
 use json
 use time
@@ -27,6 +28,8 @@ match args[1..] {
     print (json.encode(pr)?)
   }
   ["merge", repository, pull, head] => {
+    let seen = {[item.name.decode_lossy()]: item.value.decode_lossy() for item in env.entries()?}
+    (bench / "forge-env.json").write_atomic(json.encode(seen)?)
     append(bench / "merges", f"merge {repository} {pull} {head}")
     let pr = json.decode(file.read_text()?)?.require(Pr)?
     if pr.state != .Open {
