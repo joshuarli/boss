@@ -129,11 +129,14 @@ proc post(db: SqliteDb, exchange: Exchange) -> Result[Answer, Error] {
   }
 }
 
-# Without a position, the newest entries. With one, whatever follows it, waiting a while for the first.
+# Without a position, the newest entries. With after, whatever follows it, waiting a while for the first. With before,
+# the page just before it.
 proc entries(db: SqliteDb, query: Str) -> Result[Answer, Error] {
   return told({entries: store.latest(db)?}) when query == ""
+  let earlier = rx"^before=([0-9]{1,15})$".captures(query)
+  return told({entries: store.before(db, earlier[1] as Int)?}) when !earlier.is_empty()
   let asked = rx"^after=([0-9]{1,15})$".captures(query)
-  return Err(reject(400, "expected after=NUMBER")) when asked.is_empty()
+  return Err(reject(400, "expected after=NUMBER or before=NUMBER")) when asked.is_empty()
   let seq = asked[1] as Int
   let started = time.monotonic()?
   var found = store.after(db, seq)?

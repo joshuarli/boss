@@ -146,6 +146,13 @@ export proc after(db: SqliteDb, seq: Int) -> Result[List[Entry], Error] {
   Ok(sqlite.rows(db, "SELECT * FROM entry WHERE seq > ? ORDER BY seq LIMIT ?", [seq, PAGE])?.require()?)
 }
 
+## The newest entries before SEQ, oldest first.
+export proc before(db: SqliteDb, seq: Int) -> Result[List[Entry], Error] {
+  Ok(sqlite.rows(
+    db, "SELECT * FROM (SELECT * FROM entry WHERE seq < ? ORDER BY seq DESC LIMIT ?) ORDER BY seq", [seq, PAGE],
+  )?.require()?)
+}
+
 proc digest(secret: Str) -> Str { hash.sha256(bytes.from_text(secret)).hex() }
 
 ## Make the one pairing code, replacing any earlier one. It works once, for ten minutes.

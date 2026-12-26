@@ -36,5 +36,6 @@ button {
   font: inherit; font-weight: 600; min-height: var(--control); padding: 0 var(--space-4);
   border: 0; border-radius: var(--radius); background: var(--own); color: var(--on-own);
 }
+.older { align-self: center; background: transparent; color: var(--own); border: 1px solid var(--line); }
 .code { font: var(--text-code); letter-spacing: .2em; }
 .refused { color: var(--bad); }

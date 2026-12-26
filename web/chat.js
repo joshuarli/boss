@@ -3,11 +3,13 @@
 const $ = (id) => document.getElementById(id);
 const OUTBOX = "outbox";
 let outbox = stored();
+let first = null; // the oldest entry on the page, or null before the first read
 let last = null; // the newest entry on the page, or null before the first read
 let asked = 0; // the newest owner entry
 let answered = 0; // the newest owner entry that has a reply
 let waiting = null;
 let sending = false;
+let loadingOlder = false;
 
 function stored() {
   try {
@@ -80,13 +82,18 @@ function keepOutbox() {
   }
 }
 
+function showOlder() {
+  $("older").hidden = first === null || first <= 1;
+}
+
 function draw(entries) {
   const chat = $("chat");
   const atEnd = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 80;
   for (const entry of entries) {
+    if (first === null || entry.seq < first) first = entry.seq;
     if (last !== null && entry.seq <= last) continue;
     last = entry.seq;
-    if (entry.kind === "owner") asked = entry.seq;
+    if (entry.kind === "owner") asked = Math.max(asked, entry.seq);
     if (entry.answers !== null) answered = Math.max(answered, entry.answers);
     if (entry.kind === "quiet") continue;
     outbox = outbox.filter((message) => message.id !== entry.id);
@@ -96,6 +103,28 @@ function draw(entries) {
   if (entries.length) keepOutbox();
   $("thinking").hidden = asked <= answered;
   if (atEnd) chat.scrollTop = chat.scrollHeight;
+  showOlder();
+}
+
+function prepend(entries) {
+  const chat = $("chat");
+  const log = $("log");
+  const older = entries.filter((entry) => entry.seq < first).sort((a, b) => a.seq - b.seq);
+  if (!older.length) { showOlder(); return; }
+  const height = chat.scrollHeight;
+  const end = log.firstElementChild;
+  for (const entry of older) {
+    if (entry.seq < first) first = entry.seq;
+    if (entry.kind === "owner") asked = Math.max(asked, entry.seq);
+    if (entry.answers !== null) answered = Math.max(answered, entry.answers);
+    if (entry.kind === "quiet") continue;
+    outbox = outbox.filter((message) => message.id !== entry.id);
+    log.insertBefore(bubble(entry.kind, entry.body, clock(entry.at)), end);
+  }
+  $("thinking").hidden = asked <= answered;
+  keepOutbox();
+  chat.scrollTop += chat.scrollHeight - height;
+  showOlder();
 }
 
 function show(paired) {
@@ -103,10 +132,10 @@ function show(paired) {
   $("pair").hidden = paired;
 }
 
-async function ask(path, options, limit) {
+async function ask(path, options, limit, track = true) {
   const control = new AbortController();
   const timer = setTimeout(() => control.abort(), limit);
-  if (options.method === undefined) waiting = control;
+  if (track && options.method === undefined) waiting = control;
   try {
     const answer = await fetch(path, { ...options, signal: control.signal });
     return { status: answer.status, body: await answer.json() };
@@ -162,6 +191,27 @@ async function follow() {
     }
   }
 }
+
+async function older() {
+  if (loadingOlder || first === null || first <= 1) return;
+  loadingOlder = true;
+  $("older").disabled = true;
+  try {
+    const { status, body } = await ask("/entries?before=" + first, {}, 30000, false);
+    if (status === 401) { link(""); return show(false); }
+    if (status !== 200) throw new Error(body.error);
+    link("");
+    prepend(body.entries);
+  } catch (problem) {
+    if (problem.name !== "AbortError") link("Could not load older messages. Try again.");
+  } finally {
+    loadingOlder = false;
+    $("older").disabled = false;
+    showOlder();
+  }
+}
+
+$("older").addEventListener("click", older);
 
 $("compose").addEventListener("submit", (event) => {
   event.preventDefault();
