@@ -89,9 +89,13 @@ proc ask(running: Running, method: Str, path: Str, cookie: Str = "", body: Str =
   Ok(Reply(status: got.status, text: got.body as Str, cookie: set))
 }
 
-proc code(xsh: Path, root: Path) -> Result[Str, Error] {
+proc pair_output(xsh: Path, root: Path) -> Result[List[Str], Error] {
   let file = root / "boss.toml"
-  Ok(run.text $xsh main.xsh -- pair $file ?.trim())
+  Ok(run.text $xsh main.xsh -- pair $file ?.trim().split("\n"))
+}
+
+proc code(xsh: Path, root: Path) -> Result[Str, Error] {
+  Ok(pair_output(xsh, root)?[1])
 }
 
 proc join(xsh: Path, root: Path, running: Running) -> Result[Str, Error] {
@@ -119,6 +123,15 @@ proc until_answered(running: Running, cookie: Str, seq: Int) -> Result[List[stor
     time.sleep(20ms)
   }
   fail f"no reply to {seq}"
+}
+
+test pair_prints_the_page_address_before_the_code { |ctx|
+  let root = ctx.temp_root
+  let _ = settings(ctx.xsh_bin, root)?
+  let lines = pair_output(ctx.xsh_bin, root)?
+  assert lines.len() == 2, "expected the page address and the code on separate lines"
+  assert lines[0] == ORIGIN, f"first line was {lines[0]}"
+  assert rx"^[0-9a-f]{8}$".matches(lines[1]), f"second line was {lines[1]}"
 }
 
 test a_stranger_gets_the_page_and_nothing_else { |ctx|

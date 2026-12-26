@@ -12,7 +12,7 @@ notifications are the next stages of the [roadmap](docs/roadmap.md).
 export PATH="$(dev/acquire):$PATH"
 cp boss.example.toml ~/.config/boss/boss.toml    # then change every value, and write orders.md beside it
 xsh main.xsh -- serve ~/.config/boss/boss.toml
-xsh main.xsh -- pair ~/.config/boss/boss.toml    # prints a code for the page
+xsh main.xsh -- pair ~/.config/boss/boss.toml    # prints the page address and a code for the page
 ```
 
 `dev/acquire` downloads the XSH release that [sources.lock.json](sources.lock.json) pins and checks its digest. Boss
@@ -26,7 +26,7 @@ To install a commit on a host, `dev/tree DIRECTORY` collects its files with the 
 | Command | Does |
 | --- | --- |
 | `serve SETTINGS` | Serves the chat and answers messages until it is stopped |
-| `pair SETTINGS` | Prints a code that pairs one device, once, within ten minutes |
+| `pair SETTINGS` | Prints the page address and a code that pairs one device, once, within ten minutes |
 | `unpair SETTINGS` | Forgets every device, for example after losing a phone |
 
 ## Know before you use it
