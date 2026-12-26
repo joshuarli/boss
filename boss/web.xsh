@@ -118,13 +118,18 @@ proc pair(db: SqliteDb, exchange: Exchange) -> Result[Answer, Error] {
   Ok({...answer, extra: {"Set-Cookie": cookie}})
 }
 
-proc post(db: SqliteDb, exchange: Exchange) -> Result[Answer, Error] {
+proc post(site: Site, db: SqliteDb, exchange: Exchange) -> Result[Answer, Error] {
   let sent = try { json.decode(exchange.body as Str)?.require(Message)? } ?? { |_| return Err(reject(400, "expected id and body")) }
   return Err(reject(400, "the id must be a lowercase UUID")) unless rx"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$".matches(sent.id)
   return Err(reject(400, "the message is empty")) when sent.body.trim() == ""
   return Err(reject(413, "the message is too long")) when sent.body.byte_len() > MESSAGE_LIMIT
   match store.post(db, sent.id, sent.body)? {
-    store.Kept(seq) => told({seq: seq})
+    store.Kept(seq) => {
+      if let Err(problem) = work.poke(site.settings.state) {
+        eprint --flush f"boss: the work loop could not be woken: {problem.message}"
+      }
+      told({seq: seq})
+    }
     store.Differs => Err(reject(409, "that id belongs to another message"))
   }
 }
@@ -168,7 +173,7 @@ proc route(site: Site, exchange: Exchange) -> Result[Answer, Error] {
   return Err(reject(401, "this device is not paired")) unless store.paired(db, token(headers))
   match exchange.method {
     Get => entries(db, exchange.query)
-    Post => post(db, exchange)
+    Post => post(site, db, exchange)
   }
 }
 

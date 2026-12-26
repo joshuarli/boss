@@ -33,3 +33,12 @@ look_seconds = 30
 [[facts]]
 name = "Open pull requests"
 command = ["gh", "search", "prs", "--author", "@me", "--state", "open", "--limit", "30"]
+
+# Merging pull requests after the owner approves in chat. Boss replaces {repository}, {pull} and {head} in each word.
+# `view` prints one JSON object with the pull request's current `state` (open, closed or merged) and `head` commit.
+# `merge` merges the pull request at that exact head commit and exits 0. Boss runs `merge` only after checking `view`
+# and only through its durable store. Leave this section out to disallow approvals, or point the commands at your own
+# forge helper.
+[merge]
+view = ["forge", "view", "{repository}", "{pull}"]
+merge = ["forge", "merge", "{repository}", "{pull}", "{head}"]

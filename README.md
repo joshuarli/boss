@@ -4,9 +4,9 @@ A permanent Chief of Staff in one text chat. Boss runs on one always-on host, an
 private network. The conversation outlives the browser, the process and the host's reboots.
 
 It answers questions about what your status commands report, and it runs work: it starts coding agents through a worker
-bridge, hears when one asks something or ends, checks what it changed, and keeps notes and timers. While nothing happens
-it uses no model. It cannot merge anything; approvals and notifications are the next stages of the
-[roadmap](docs/roadmap.md).
+bridge, hears when one asks something or ends, checks what it changed, and keeps notes and timers. When a pull request
+is ready it asks you in chat; you approve or deny from a paired device, and Boss merges the approved pull request itself
+at the approved commit. While nothing happens it uses no model. The [roadmap](docs/roadmap.md) tracks what remains.
 
 ## Run it
 
@@ -43,12 +43,33 @@ files stay as they are.
 The model acts only through the tools in [tools.xsh](tools.xsh). They write down what to do, and the service does it, so a
 kill or a reboot loses nothing and starts no worker twice. [xd](https://github.com/laputa-systems/xd) keeps those steps.
 
+## Approvals
+
+A turn asks to merge one pull request at an exact head commit with `request_approval` (repository, pull request number
+or address, and head commit SHA). Boss records the request, shows an `ask` entry in the chat with an approval ID, and
+the merge waits for you.
+
+From a paired device, send exactly `approve ID` or `deny ID`, for example `approve 1a2b3c4d`. Boss records the decision
+with the action and target digest. Before merging, Boss checks the pull request through the `view` command in the
+`[merge]` settings. If its head moved from the approved commit or it is closed, the approval is void, nothing is merged,
+and Boss reports why. Otherwise Boss merges it itself with a durable `Once` effect, so a repeat approval, a duplicate
+message or a restart after a crash merges once; a merge whose outcome is unknown is checked with `view` first. Denials
+and void approvals are reported in the chat.
+
+[boss.example.toml](boss.example.toml) describes `[merge]`. Each word of `view` and `merge` has `{repository}`, `{pull}`
+and `{head}` replaced. `view` prints one JSON object with `state` (`open`, `closed` or `merged`) and `head`; `merge`
+merges at `{head}` and exits 0. Without `[merge]`, Boss cannot ask for or perform merges. Only an owner message from a
+paired device can approve; the model's tools and unpaired devices cannot.
+
+Notifying the owner with the browser closed and a real iPhone run are still on the [roadmap](docs/roadmap.md).
+
 ## Know before you use it
 
 - **Privacy.** The model provider sees your standing orders, the recent chat, Boss's notes, the output of every fact
   command, and the changes and reports of workers.
-- **Your standing orders set the limits.** Boss has no tool to merge or deploy, but its workers are ordinary coding agents
-  with your credentials. For them a limit is an instruction, not a lock.
+- **Your standing orders set the limits.** The model has no tool to approve or merge, and Boss merges only at a commit
+  you approved in chat, but its workers are ordinary coding agents with your credentials. For them a limit is an
+  instruction, not a lock.
 - **Your settings file is not a place for secrets.** It is made to live in public dotfiles. The chat and the paired
   devices are in the state directory, readable by your user alone.
 - **Backup.** Stop Boss, then run `boss backup SETTINGS DEST`. It takes Boss's lock, snapshots both databases with
@@ -65,6 +86,7 @@ xsht lint .
 xsht test
 ```
 
-The tests start the real service with a scripted model and a scripted bridge, and kill it at awkward moments.
+The tests start the real service with a scripted model, a scripted bridge and a scripted forge, and kill it at awkward
+moments.
 
 Licensed under [Apache-2.0](LICENSE).

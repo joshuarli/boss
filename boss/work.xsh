@@ -4,6 +4,7 @@
 ##! the look at the bridge brought, or an instruction from a turn. Both use the same key, numbered by round, so an
 ##! instruction that a change of the worker overtook is refused instead of lost.
 
+use boss.approvals
 use boss.bridge
 use boss.config
 use boss.store
@@ -18,7 +19,10 @@ use xd.runtime
 
 const WORK = "work"
 const TIMER = "timer"
-const KINDS = [runtime.Kind(name: WORK, oldest: 1, current: 1), runtime.Kind(name: TIMER, oldest: 1, current: 1)]
+const KINDS = [
+  runtime.Kind(name: WORK, oldest: 1, current: 1), runtime.Kind(name: TIMER, oldest: 1, current: 1),
+  runtime.Kind(name: approvals.KIND, oldest: 1, current: 1),
+]
 const AGAIN = 5s
 # In characters. xd refuses a word above 65,536 bytes.
 const REPORT_SIZE = 9000
@@ -158,6 +162,11 @@ proc perform(settings: config.Config, db: SqliteDb, owner: runtime.Owner, effect
     let job = effect.payload.require(bridge.Job)?
     return Ok(bridge.start(settings.workers, desk(settings, effect.task), parent(owner, effect.task, job)?, effect.task, job)?)
   }
+  if effect.operation == "report" {
+    let outcome: approvals.Report = effect.payload.require()?
+    approvals.report(db, outcome)
+    return Ok(null)
+  }
   let told = effect.payload.require(Told)?
   match effect.operation {
     "tell" => {
@@ -179,6 +188,7 @@ proc perform(settings: config.Config, db: SqliteDb, owner: runtime.Owner, effect
 }
 
 proc attempt(settings: config.Config, db: SqliteDb, owner: runtime.Owner, effect: runtime.Effect) -> model.Finding {
+  return approvals.attempt(settings, effect) when effect.operation == "merge"
   match perform(settings, db, owner, effect) {
     Ok(value) => .Applied(value)
     # An instruction may have arrived before the bridge failed, and only a start can be looked up.
@@ -188,6 +198,7 @@ proc attempt(settings: config.Config, db: SqliteDb, owner: runtime.Owner, effect
 
 # What became of an effect whose attempt was cut off.
 proc trace(settings: config.Config, owner: runtime.Owner, operation: Str, name: Str, payload: Any) -> model.Finding {
+  return approvals.trace(settings, payload) when operation == "merge"
   guard operation == "start" else {
     return .Rejected("Boss was stopped while it passed this on, so it may have arrived. Look at the worker before you repeat it.")
   }
@@ -209,7 +220,12 @@ proc decide_doubts(settings: config.Config, db: SqliteDb, owner: runtime.Owner) 
     let finding = trace(settings, owner, effect.operation, effect.task, json.decode(effect.payload)?)
     if let .Doubt(why) = finding {
       running = true
-      store.record(db, f"doubt-{owner.identity}-{effect.task}", .Event, f"Boss was stopped while it started {effect.task}, and cannot see whether the worker runs. It keeps looking: {why}")
+      let doubt = if effect.operation == "merge" {
+        f"Boss was stopped while it merged {effect.task}, and cannot see whether the merge happened. It keeps looking: {why}"
+      } else {
+        f"Boss was stopped while it started {effect.task}, and cannot see whether the worker runs. It keeps looking: {why}"
+      }
+      store.record(db, f"doubt-{owner.identity}-{effect.task}", .Event, doubt)
     } else {
       runtime.resolve(owner.db, effect.task, effect.number, finding, time.now())
       news = true
@@ -310,7 +326,12 @@ proc attend(settings: config.Config) {
   loop {
     let now = time.now()
     match runtime.next(owner, now)? {
-      runtime.Advance(view) => commit(owner, db, view, if view.kind == WORK { decide(view)? } else { ring(view)? }, now)
+      runtime.Advance(view) => {
+        let move = if view.kind == WORK { decide(view)? } else if view.kind == approvals.KIND { approvals.decide(view)? } else {
+          ring(view)?
+        }
+        commit(owner, db, view, move, now)
+      }
       runtime.Cancel(view) => commit(owner, db, view, done(.Cancelled, view.cancel_reason), now)
       runtime.Perform(effect) => { let _ = runtime.settle(owner, effect, attempt(settings, db, owner, effect), time.now())? }
       runtime.Reconcile(effect) => {
@@ -318,12 +339,14 @@ proc attend(settings: config.Config) {
       }
       runtime.Idle(next) => {
         # When no worker can move this sleeps until a timer ends or a visitor comes.
-        if now >= due {
-          let seen = look(settings, db, owner)?
-          due = now + pause
-          if !seen.news { gate.park(door, sooner(next, if seen.running { due } else { null }), now) }
-        } else {
-          gate.park(door, sooner(next, due), now)
+        if !approvals.sync(db, owner) {
+          if now >= due {
+            let seen = look(settings, db, owner)?
+            due = now + pause
+            if !seen.news { gate.park(door, sooner(next, if seen.running { due } else { null }), now) }
+          } else {
+            gate.park(door, sooner(next, due), now)
+          }
         }
       }
     }
@@ -338,6 +361,12 @@ pure sooner(one: Int?, other: Int?) -> Int? {
 
 ## Make the store, so that a turn can visit it before its owner is there. Call it before `carry`.
 export proc prepare(state: Path) -> Result[Unit, Error] { runtime.close(runtime.open(place(state), KINDS)?) }
+
+## Wake the work loop after the chat log changed, so that it reads an owner decision without waiting for a timer.
+export proc poke(state: Path) -> Result[Unit, Error] {
+  let visit = gate.enter(place(state))?
+  gate.leave(visit)
+}
 
 ## Carry out work items and timers for as long as the process lives. Exactly one of these may run on a store.
 export proc carry(settings: config.Config) -> Result[Unit, Error] {

@@ -14,12 +14,20 @@ export type Fact = {name: Str, command: List[Str]}
 export type Workers = {command: List[Str], repositories: List[Path], most: Int, look_seconds: Int}
 
 type StoredWorkers = {command: List[Str], repositories: List[Str], most: Int, look_seconds: Int}
-type Stored = {origin: Str, listen: Str, state: Str, orders: Str, model: Model, workers: StoredWorkers, facts: List[Fact]?}
+
+## How Boss inspects and merges pull requests. `view` prints one JSON object with `state` (open, closed or merged) and
+## `head`; `merge` merges at the given head commit. Each word may contain `{repository}`, `{pull}` and `{head}`.
+export type Merge = {view: List[Str], merge: List[Str]}
+
+type Stored = {
+  origin: Str, listen: Str, state: Str, orders: Str, model: Model, workers: StoredWorkers, facts: List[Fact]?, merge: Merge?,
+}
 
 ## Checked settings. `host` is the name and port that a browser sends for `origin`, and `file` is where the settings are.
+## `merge` is null when merging is off.
 export type Config = {
   file: Path, origin: Str, host: Str, address: Str, port: Int, state: Path, orders: Path, model: Model, workers: Workers,
-  facts: List[Fact],
+  facts: List[Fact], merge: Merge?,
 }
 
 ## The settings file cannot be used; the message says why.
@@ -54,6 +62,10 @@ export proc read(file: Path) -> Result[Config, Error] {
   for fact in facts { return Err(invalid(f"{file}: fact {fact.name} has no command")) when fact.command.is_empty() }
   let orders = located(stored.orders, beside)?
   return Err(invalid(f"{file}: orders file {orders} does not exist")) unless orders.exists()
+  let merge = stored.merge
+  if merge != null {
+    return Err(invalid(f"{file}: merge.view and merge.merge both need a command")) when merge.view.is_empty() or merge.merge.is_empty()
+  }
   Ok(Config(
     file: file.resolve()?,
     origin: stored.origin,
@@ -70,5 +82,6 @@ export proc read(file: Path) -> Result[Config, Error] {
       look_seconds: workers.look_seconds,
     ),
     facts:,
+    merge:,
   ))
 }

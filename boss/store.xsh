@@ -39,6 +39,26 @@ const STEPS = [
     "CREATE TABLE turn (only INTEGER PRIMARY KEY CHECK (only = 1), number INTEGER NOT NULL) STRICT",
     "INSERT INTO turn VALUES (1, 0)",
   ],
+  [
+    """CREATE TABLE entry_3 (
+      seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE,
+      kind TEXT NOT NULL CHECK (kind IN ('owner', 'boss', 'failure', 'quiet', 'event', 'action', 'ask')),
+      body TEXT NOT NULL, at INTEGER NOT NULL, answers INTEGER UNIQUE,
+      CHECK ((kind IN ('owner', 'event', 'action', 'ask')) = (answers IS NULL))
+    ) STRICT""",
+    "INSERT INTO entry_3 SELECT seq, id, kind, body, at, answers FROM entry ORDER BY seq",
+    "DROP TABLE entry",
+    "ALTER TABLE entry_3 RENAME TO entry",
+    """CREATE TABLE approval (
+      id TEXT PRIMARY KEY, repository TEXT NOT NULL, pull TEXT NOT NULL, head TEXT NOT NULL,
+      state TEXT NOT NULL CHECK (state IN ('asked', 'approved', 'denied', 'merged', 'void')),
+      asked_at INTEGER NOT NULL, decided_at INTEGER, decided_seq INTEGER, digest TEXT,
+      CHECK ((state = 'asked') = (decided_at IS NULL)),
+      CHECK (state NOT IN ('approved', 'merged', 'void') OR digest IS NOT NULL)
+    ) STRICT, WITHOUT ROWID""",
+    "CREATE TABLE approval_cursor (only INTEGER PRIMARY KEY CHECK (only = 1), after INTEGER NOT NULL) STRICT",
+    "INSERT INTO approval_cursor SELECT 1, coalesce(max(seq), 0) FROM entry",
+  ],
 ]
 
 const CODE_LIFE = 600000
@@ -47,10 +67,12 @@ const CODE_TRIES = 5
 ## Entries that one read returns at most.
 export const PAGE = 200
 
-## What an entry is. `Owner` and `Event` need a turn; `Action` only tells what Boss did. A turn ends with a reply:
-## `Boss`, `Quiet` when the owner needs to hear nothing, or `Failure` when it did not work.
+## What an entry is. `Owner` and `Event` need a turn; `Action` only tells what Boss did and `Ask` asks the owner for a
+## decision. A turn ends with a reply: `Boss`, `Quiet` when the owner needs to hear nothing, or `Failure` when it did not
+## work.
 export enum Kind: Str {
-  Owner = "owner", Event = "event", Action = "action", Boss = "boss", Quiet = "quiet", Failure = "failure"
+  Owner = "owner", Event = "event", Action = "action", Ask = "ask", Boss = "boss", Quiet = "quiet",
+  Failure = "failure"
 }
 
 ## One line of the chat. `answers` is the newest entry that a reply covers, with every one before it.

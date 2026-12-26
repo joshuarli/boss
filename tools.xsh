@@ -4,6 +4,7 @@
 ##! A tool only writes down what Boss should do. The service carries it out. A turn that has been replaced can change
 ##! nothing any more, even if its model still runs.
 
+use boss.approvals
 use boss.bridge
 use boss.config
 use boss.store
@@ -26,6 +27,7 @@ type Named = {name: Str}
 type Instruction = {name: Str, text: Str}
 type Answer = {name: Str, text: Str, question: Str?}
 type SetTimer = {minutes: Int, text: Str}
+type ApprovalRequest = {repository: Str, pull: Str, head: Str}
 
 let settings = config.read(fp"{args.get(0)?}")?
 let turn = args.get(1)? as Int
@@ -117,6 +119,21 @@ proc drop_timer(call: mcp.Call) -> Result[Map[Any], Error] {
   Ok(mcp.text("Dropped."))
 }
 
+proc request_approval(call: mcp.Call) -> Result[Map[Any], Error] {
+  let asked = call.args.require(ApprovalRequest)?
+  return Err(unfit("merging is not configured")) when settings.merge == null
+  return Err(unfit(f"there is no repository {asked.repository}")) unless asked.repository in bridge.repositories(settings.workers)?
+  let pull = asked.pull.trim()
+  return Err(unfit("give the pull request number or address without spaces")) unless rx"^[^\s]{1,200}$".matches(pull)
+  return Err(unfit("head must be a lowercase commit SHA of 40 or 64 hex digits")) unless rx"^[0-9a-f]{40}([0-9a-f]{24})?$".matches(asked.head)
+  let visit = work.enter(settings.state, turn)?
+  defer { let _ = gate.leave(visit) }
+  let db = store.open(settings.state)?
+  defer { let _ = db.close() }
+  let approval = approvals.ask(db, asked.repository, pull, asked.head)?
+  Ok(mcp.text(f"Asked the owner to approve merging {approval.repository} pull request {approval.pull} at commit {approval.head} (approval {approval.id}). The chat will show the decision; Boss merges only if the owner approves at that exact commit."))
+}
+
 stdio.serve(mcp.server("boss", "2", tools: [
   mcp.tool("start_worker", """Open a work item and start one coding agent for it, in its own worktree and branch, from the
 repository's default branch. The agent sees only this call, so the brief says the outcome, the facts it needs, what it must
@@ -138,4 +155,9 @@ that name; an empty text forgets it. Keep goals, decisions and open points here,
     write_note, input: json.schema(Instruction)),
   mcp.tool("set_timer", "Wake yourself after some minutes. text: what to do then.", set_timer, input: json.schema(SetTimer)),
   mcp.tool("drop_timer", "Drop a running timer by its name.", drop_timer, input: json.schema(Named)),
+  mcp.tool("request_approval", """Ask the owner in the chat to approve merging one pull request at an exact commit. repository:
+owner/name as workers see it. pull: the pull request number or address. head: the exact head commit SHA to merge. Boss
+records the request and only the owner can approve or deny it, from a paired device; Boss then performs the merge at that
+commit or refuses it if the pull request changed. Never ask again for the same pull request while a request is waiting.""",
+    request_approval, input: json.schema(ApprovalRequest)),
 ]))

@@ -4,9 +4,9 @@ This is the only plan for this repository and the place to resume work.
 
 ## Status
 
-Planned 2026-12-25. **Stages 1 and 2 are built and run on the owner's host since 2026-12-26, behind the HTTPS edge.** Next: the owner pairs the phone, then stage 3 starts.
+Planned 2026-12-25. **Stages 1 and 2 are built and run on the owner's host since 2026-12-26, behind the HTTPS edge. Stage 3 approvals are built.**
 
-What works: the chat log, pairing, the page, and turns that a fresh Claude Code run answers with Boss's own tools only. Boss starts, answers, steers, stops and closes workers, keeps notes and sets timers. The page can load older entries than the newest 200. A backup restores on a clean directory. The tests pass on macOS arm64 and Linux x86-64.
+What works: the chat log, pairing, the page, and turns that a fresh Claude Code run answers with Boss's own tools only. Boss starts, answers, steers, stops and closes workers, keeps notes and sets timers. It asks the owner in chat to approve merging a pull request at an exact head commit; the owner approves or denies from a paired device, and Boss merges once at that commit, voids an approval whose pull request moved or closed, and reports the result. The page can load older entries than the newest 200. A backup restores on a clean directory. The tests pass on macOS arm64 and Linux x86-64.
 
 Stage 4 is built in this repository: the goal scenario passes with a reboot, and a backup restores on a clean directory. What remains for stage 4 is the owner's: deploy it and retire the River Pilot Chief of Staff thread.
 
@@ -14,6 +14,7 @@ What was tried with the real model and the real bridge on the host: a scout answ
 
 What is missing:
 
+- Notifying the owner of an approval request with the browser closed, and a real iPhone check of that flow.
 - A run on a real iPhone.
 - The owner sees an event on the page, but not that Boss keeps failing to handle it. That reaches only the service's log until the owner writes.
 - When a work item breaks through a fault in Boss's own code, a kill at that moment can lose the notice. So can five unclean restarts at the same step.

@@ -1,5 +1,6 @@
 ##! Drive the real service over HTTP with a scripted model and a scripted worker bridge.
 
+use boss.approvals
 use boss.store
 use bytes
 use fs
@@ -52,10 +53,18 @@ export proc until_gone(pid: Int) {
 }
 
 ## Write a settings file and everything it names below ROOT.
-export proc settings(xsh: Path, root: Path, extra = "") -> Result[Path, Error] {
+export proc settings(xsh: Path, root: Path, extra = "", merge = true) -> Result[Path, Error] {
   for place in ["desk", "bench", "checkouts"] { (root / place).mkdir() }
   (root / "orders.md").write("Guard the teapot.\n")
   let model = p"fixtures/model.xsh".resolve()?
+  let merging = if merge {
+    let forge = p"fixtures/forge.xsh".resolve()?
+    f"""
+[merge]
+view = ["{xsh}", "{forge}", "{root / "bench"}", "view", "{{repository}}", "{{pull}}"]
+merge = ["{xsh}", "{forge}", "{root / "bench"}", "merge", "{{repository}}", "{{pull}}", "{{head}}"]
+"""
+  } else { "" }
   let file = root / "boss.toml"
   file.write(f"""origin = "{ORIGIN}"
 listen = "127.0.0.1:0"
@@ -71,7 +80,7 @@ command = ["{xsh}", "{p"fixtures/bridge.xsh".resolve()?}", "--", "{root / "bench
 repositories = ["{root / "checkouts"}"]
 most = 2
 look_seconds = 1
-
+{merging}
 [[facts]]
 name = "Kettle"
 command = ["printf", "boiling"]
@@ -177,6 +186,21 @@ export pure opening(name: Str) -> Act {
     name, repository: "acme/teapot", tier: "worker", title: "Close the lid", brief: "Close it.", paths: ["lid"],
     proof: "cat lid prints closed", stop_on: ["the lid is missing"],
   })
+}
+
+## The call that asks the owner to approve merging a pull request at a commit.
+export pure approval_request(repository: Str, pull: Str, head: Str) -> Act {
+  Act(tool: "request_approval", args: {repository, pull, head})
+}
+
+## Set the scripted pull request that fixtures/forge.xsh reports.
+export proc forge_pr(root: Path, state: approvals.PullState, head: Str) {
+  (root / "bench/pr.json").write_atomic(json.encode({state, head})?)
+}
+
+## The merge calls that fixtures/forge.xsh recorded.
+export proc merges(root: Path) -> Result[List[Str], Error] {
+  Ok([line for line in ((root / "bench/merges").read_text() ?? "").split("\n") if line != ""])
 }
 
 ## Wait until an entry of KIND says WANTED, and return it.
