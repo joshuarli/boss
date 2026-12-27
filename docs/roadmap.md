@@ -17,6 +17,9 @@ What is missing:
 - A real iPhone check of the Web Push notification flow, including an approval request with the browser closed.
 - A run on a real iPhone.
 - A live XFX run on the host, which needs owner approval.
+- The OS sandbox configured on the host (`[workers] sandbox`): `sbx` grants on macOS or the separate low-privileged
+  worker user on Linux (docs/sandbox-boundary.md). Until it is configured there, workers run as the owner's user and
+  can read the owner's credential files; Boss is not ready for unrestricted takeover until this holds.
 
 ## Goal
 
@@ -72,6 +75,7 @@ One XSH service, supervised by the host's init system, listening on loopback beh
 - Network identity does not prove that the owner is speaking, because agents on the same network share it. The owner pairs a phone once with a code shown on the host. Boss stores only a hash of the phone's token and accepts messages and approvals from paired devices only.
 - An approval names one action on one target, such as a pull request at an exact commit. If the target changes, the approval is void.
 - Boss performs an approved merge itself, in its own process with the owner's environment. Decisions are read only from `owner` entries from paired devices; model replies, worker reports and unpaired devices cannot decide an approval.
+- **OS sandbox.** `[workers] sandbox` is a command prefix Boss puts before every worker-bridge call, so the bridge and its workers run inside an OS boundary: `sbx` (Seatbelt) on macOS, giving the worker a private home and `Operation not permitted` on the owner's files (proven by `tests/sandbox.xsh`), or a separate low-privileged user on Linux (`sudo -n -u boss-worker --`). The model, grants and what is not isolated are in [sandbox-boundary.md](sandbox-boundary.md).
 - **Credential boundary.** The worker bridge and the workers it starts never get Boss's environment: every bridge call runs with only `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TERM`, `TMPDIR`, `LANG`, `TZ`, the XDG directory names, `LC_*`, `USR_*` and the names in `[workers] env`. Credentials exported in Boss's environment (for the facts and the `[merge]` command) stay with Boss. What Boss cannot enforce alone: workers run as the owner's OS user and can read what that user can read (git and gh credential files, SSH keys, the state directory); a hard lock needs a separate OS user or usr's admission controls. This is the pre-takeover boundary; see README "Know before you use it" and `tests/boundary.xsh`.
 
 ## Stages
@@ -107,3 +111,4 @@ Settled on 2026-12-26:
 4. **xd in production.** Boss may use xd for work items from stage 2, as xd's roadmap requires the owner to approve. Boss builds no worker lifecycle of its own.
 5. **Workers open pull requests, the owner merges.** Until stage 3 has approvals, Boss reports a finished pull request and does not merge. The standing orders in usr also keep default branches, production, infrastructure, releases, spending, deleting work and messages to other people with the owner.
 6. **Credential boundary before takeover (2026-12-26, principal review).** Worker credentials and privileged execution stay separate: the worker bridge runs with an allowlisted environment (no owner credentials), and only Boss's own process runs the facts and the merge command, after a paired-device approval bound to one pull request at one commit. Boss parses approvals only from `owner` entries. Workers still run as the owner's OS user; separating filesystem credentials is usr's and the host's business.
+7. **OS sandbox before unrestricted takeover (2026-12-26, principal review).** Environment scrubbing and the approval path are not enough while workers run as the owner's Unix user: a worker must not be able to read the owner's credential files (state directory, SSH keys, tokens). Boss wraps every bridge call in the configured `[workers] sandbox` prefix; the host configures `sbx` on macOS or a distinct low-privileged worker user on Linux. Boss is not declared ready for unrestricted takeover until that is in place.

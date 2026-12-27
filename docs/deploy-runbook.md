@@ -117,9 +117,13 @@ The phone is now paired (Boss keeps only a digest of its token).
   store, files under the service user's home.
 - The worker bridge never gets Boss's environment. If your bridge needs a variable that is not in the default list,
   name it in `[workers] env`.
-- Workers run as your OS user. They can read files that user can read, including the forge's credential files and
-  the state directory. The enforcement Boss provides is the environment separation and the approval path; for a hard
-  filesystem lock run workers as a separate OS user or rely on usr's admission controls.
+- **Configure `[workers] sandbox` on the host** so workers cannot read your credential files (docs/sandbox-boundary.md).
+  - On macOS: `sandbox = ["sbx", "--rw", "<worktree root>", "--rw", "<bridge state dir>", "--ro", "<usr checkout>", "--ro", "<tool dirs>", "--"]` and run Boss with its working directory inside a granted tree. Put the worker's own limited credential (a push-only deploy key or repo-scoped token) in a directory granted `--rw`; never grant your home.
+  - On Linux (Threadripper): run Boss as your user with the state directory `0700`, create a `boss-worker` user that owns the worktree root, give it its own push-only credential in its home (mode 0600), and set `sandbox = ["sudo", "-n", "-u", "boss-worker", "--"]` with a passwordless sudoers rule limited to the bridge command (`visudo -c`). Your home stays `0700`, so `boss-worker` cannot read `~/.ssh`, `gh` stores or the state directory.
+  - Verify: as the worker user (or under `sbx`), reading `~/.ssh/*`, the state directory's `vapid.key` and the `[xfx]` `key_file` must fail (`Permission denied` / `Operation not permitted`); `git push` from a worktree with the worker credential must still work.
+- Workers run as your OS user unless `[workers] sandbox` is set. They can then read files that user can read, including
+  the forge's credential files and the state directory; the environment separation and the approval path alone are not
+  a filesystem lock.
 
 ## 9. Rollback
 
