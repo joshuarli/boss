@@ -122,7 +122,7 @@ export pure seal(ua_public: Bytes, auth: Bytes, plaintext: Bytes, salt: Bytes, s
   return Err(error.failure("the push salt is 16 bytes")) when salt.len() != 16
   let sender_public = p256.public_of(sender_private)?
   let secret = p256.shared(sender_private, ua_public)?
-  let prk_key = gcm.hkdf_extract(auth, secret)
+  let prk_key = gcm.hkdf_extract(auth, secret)?
   let key_info = bytes.concat([bytes.from_text("WebPush: info"), bytes.from_ints([0])?, ua_public, sender_public])
   let ikm = gcm.hkdf_expand(prk_key, key_info, 32)?
   gcm.seal_body(ikm, salt, plaintext, RECORD_SIZE, sender_public)
@@ -153,7 +153,7 @@ export pure open(body: Bytes, ua_private: Bytes, auth: Bytes) -> Result[Bytes, E
   guard p256.valid_public(sender_public) else { return Err(error.failure("the push sender key is not a point on P-256")) }
   let ua_public = p256.public_of(ua_private)?
   let secret = p256.shared(ua_private, sender_public)?
-  let prk_key = gcm.hkdf_extract(auth, secret)
+  let prk_key = gcm.hkdf_extract(auth, secret)?
   let key_info = bytes.concat([bytes.from_text("WebPush: info"), bytes.from_ints([0])?, ua_public, sender_public])
   let ikm = gcm.hkdf_expand(prk_key, key_info, 32)?
   let opened = gcm.open_body(body, ikm)?

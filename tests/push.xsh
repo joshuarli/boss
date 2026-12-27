@@ -5,6 +5,7 @@ use boss.p256
 use boss.push
 use boss.store
 use bytes
+use crypto
 use fixtures.drive
 use fs
 use json
@@ -27,9 +28,10 @@ type Scene = {
 }
 
 test aes_and_hkdf_match_published_vectors { |_|
-  let key = p256.from_hex("000102030405060708090a0b0c0d0e0f")?
-  let block = p256.from_hex("00112233445566778899aabbccddeeff")?
-  assert gcm.aes_block(key, block)?.hex() == "69c4e0d86a7b0430d8cdb78070b4c55a"
+  let zero_key = bytes.zero(16)?
+  let zero_nonce = bytes.zero(12)?
+  assert crypto.aes128_gcm_seal(zero_key, zero_nonce, b"", b"")?.hex() == "58e2fccefa7e3061367f1d57a4e7455a"
+  assert (crypto.aes128_gcm_open(zero_key, zero_nonce, b"", crypto.aes128_gcm_seal(zero_key, zero_nonce, b"", b"")?)? ?? b"x") == b""
   let ikm = p256.b64url_decode("yqdlZ-tYemfogSmv7Ws5PQ")?
   let salt = p256.b64url_decode("I1BsxtFttlv3u_Oo94xnmw")?
   let record = gcm.encrypt_record(ikm, salt, bytes.from_text("I am the walrus"))?
@@ -41,8 +43,8 @@ test aes_and_hkdf_match_published_vectors { |_|
   let tampered = bytes.concat([record[..record.len() - 1], bytes.from_ints([flipped])?])
   assert gcm.decrypt_record(ikm, salt, tampered) is Err(_)
   let info = bytes.concat([bytes.from_text("Content-Encoding: nonce"), bytes.from_ints([0])?])
-  let expanded = gcm.hkdf_expand(gcm.hkdf_extract(salt, ikm), info, 12)?
-  assert expanded == gcm.content_keys(ikm, salt).nonce
+  let expanded = gcm.hkdf_expand(gcm.hkdf_extract(salt, ikm)?, info, 12)?
+  assert expanded == (gcm.content_keys(ikm, salt)?).nonce
 }
 
 test p256_matches_rfc_6979_rfc_5903_and_verifies_es256 { |_|
@@ -50,15 +52,22 @@ test p256_matches_rfc_6979_rfc_5903_and_verifies_es256 { |_|
   let public = p256.public_of(d)?
   assert public.hex() ==
     "0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299"
+  # RFC 6979 A.2.5's signature of "sample": the published r || s verifies, and so does a fresh signature.
+  let known = p256.from_hex(
+    "efd48b2aacb6a8fd1140dd9cd45e81d69d2c877b56aaf991c34d0ea84eaf3716f7cb1c942d657c41d436c7a1b6e29f65f3e900dbb9aff4064dc4ab2f843acda8",
+  )?
+  assert p256.verify(public, bytes.from_text("sample"), known)?
+  assert !p256.verify(public, bytes.from_text("other"), known)?
   let sample = p256.sign(d, bytes.from_text("sample"))?
-  assert sample.hex() ==
-    "efd48b2aacb6a8fd1140dd9cd45e81d69d2c877b56aaf991c34d0ea84eaf3716f7cb1c942d657c41d436c7a1b6e29f65f3e900dbb9aff4064dc4ab2f843acda8"
-  let test_sig = p256.sign(d, bytes.from_text("test"))?
-  assert test_sig.hex() ==
-    "f1abb023518351cd71d881567b1ea663ed3efcf6c5132b354f28d3b0b7d38367019f4113742a2b14bd25926b49c649155f267e60d3814b4c0cc84250e46f0083"
-  assert p256.verify(public, bytes.from_text("sample"), sample)?
-  let other = p256.verify(public, bytes.from_text("other"), sample)?
-  assert !other
+  assert sample.len() == 64 and p256.verify(public, bytes.from_text("sample"), sample)?
+  assert !p256.verify(public, bytes.from_text("other"), sample)?
+  let low = p256.sign_low(d, bytes.from_text("test"))?
+  assert p256.verify(public, bytes.from_text("test"), low)?
+  assert low[32..].hex() <= "7fffffff800000007fffffffffffffffde737d56d38bcf4279dce5617e3192a8"
+  let last = sample.byte_at(63) ?? 0
+  let flipped = if last == 255 { 0 } else { last + 1 }
+  let tampered = bytes.concat([sample[..63], bytes.from_ints([flipped])?])
+  assert !p256.verify(public, bytes.from_text("sample"), tampered)?
 
   let gi = p256.from_hex("c88f01f510d9ac3f70a292daa2316de544e9aab8afe84049c62a9c57862d1433")?
   let gr = p256.from_hex("c6ef9c5d78ae012a011164acb397ce2088685d8f06bf9be0b283ab46476bee53")?
@@ -102,8 +111,11 @@ test vapid_tokens_verify_with_the_key_they_carry { |_|
   let forged_claims = p256.b64url(bytes.from_text(json.encode(Claims(aud: "https://evil.example", exp: 2000000000, sub: subject))?))
   let wrong = p256.verify(keys.public, bytes.from_text(f"{parts[0]}.{forged_claims}"), signature)?
   assert !wrong
-  assert push.vapid_authorization(keys.private, keys.public, aud, 2000000000, subject)? ==
-    f"vapid t={token}, k={p256.b64url(keys.public)}"
+  let authorization = push.vapid_authorization(keys.private, keys.public, aud, 2000000000, subject)?
+  let parts_header = authorization.split(", ")
+  assert parts_header.len() == 2 and parts_header[0].starts_with("vapid t=") and parts_header[1] == f"k={p256.b64url(keys.public)}"
+  let carried = parts_header[0][8..].split(".")
+  assert carried.len() == 3 and p256.verify(keys.public, bytes.from_text(f"{carried[0]}.{carried[1]}"), p256.b64url_decode(carried[2])?)?
 }
 
 proc start_fixture(xsh: Path, root: Path) -> Result[PushFixture, Error] {

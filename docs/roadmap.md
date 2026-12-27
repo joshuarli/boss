@@ -95,7 +95,7 @@ Tests drive the real service on XFX with a scripted loopback provider and fixtur
 ## Check before the stage that needs it
 
 - Stage 3: XSH can send a web push that an iPhone shows. The push says only that Boss needs the owner and carries no content.
-  Boss now sends it in pure XSH (P-256, ECDSA, ECDH, HKDF, AES-128-GCM, RFC 8188/8291, VAPID per RFC 8292) and tests it
+  Boss sends it in XSH (P-256, ECDSA, ECDH, HKDF, AES-128-GCM via the XSH runtime's Graviola-backed `crypto` module, RFC 8188/8291 framing and VAPID per RFC 8292 in XSH) and tests it
   against the RFC vectors and a loopback push endpoint; the real iPhone check remains the owner's.
 
 ## Decisions
