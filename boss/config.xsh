@@ -17,15 +17,16 @@ export type Fact = {name: Str, command: List[Str]}
 
 ## The worker bridge. `command` runs it, `repositories` are checkouts or directories of checkouts, `most` is how
 ## many work items may be open at once, `look_seconds` is how often Boss looks at a running worker, and `env` names
-## further environment variables the bridge gets besides the default ones.
-export type Workers = {command: List[Str], repositories: List[Path], most: Int, look_seconds: Int, env: List[Str]}
+## further environment variables the bridge gets besides the default ones. `sandbox` is a command prefix that wraps
+## every call to the bridge, such as `sbx -- ... --` or `sudo -n -u boss-worker --`.
+export type Workers = {command: List[Str], repositories: List[Path], most: Int, look_seconds: Int, env: List[Str], sandbox: List[Str]}
 
 ## How Boss inspects and merges pull requests. `view` prints one JSON object with `state` (open, closed or merged) and
 ## `head`; `merge` merges at the given head commit. Each word may contain `{repository}`, `{pull}` and `{head}`.
 export type Merge = {view: List[Str], merge: List[Str]}
 
 type StoredModel = {command: List[Str]?, timeout_seconds: Int}
-type StoredWorkers = {command: List[Str], repositories: List[Str], most: Int, look_seconds: Int, env: List[Str]?}
+type StoredWorkers = {command: List[Str], repositories: List[Str], most: Int, look_seconds: Int, env: List[Str]?, sandbox: List[Str]?}
 type StoredXfx = {
   binary: Str, provider: Str, model: Str, effort: Str, endpoint: Str, protocol: Str?, key_file: Str?,
 }
@@ -105,6 +106,10 @@ export proc read(file: Path) -> Result[Config, Error] {
   for name in bridge_env {
     return Err(invalid(f"{file}: workers.env {name} is not an environment variable name")) unless rx"^[A-Za-z_][A-Za-z0-9_]*$".matches(name)
   }
+  let sandbox = workers.sandbox ?? []
+  for word in sandbox {
+    return Err(invalid(f"{file}: workers.sandbox has an empty word")) when word.trim() == ""
+  }
   let beside = file.resolve()?.parent()
   let repositories = [located(place, beside)? for place in workers.repositories]
   for place in repositories { return Err(invalid(f"{file}: {place} does not exist")) unless place.exists() }
@@ -132,6 +137,7 @@ export proc read(file: Path) -> Result[Config, Error] {
       most: workers.most,
       look_seconds: workers.look_seconds,
       env: bridge_env,
+      sandbox:,
     ),
     facts:,
     merge:,

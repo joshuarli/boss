@@ -38,6 +38,12 @@ look_seconds = 30
 # always get only PATH, HOME, USER, LOGNAME, SHELL, TERM, TMPDIR, LANG, TZ, the XDG directory names, LC_* and USR_*:
 # credentials in Boss's environment stay with Boss, which runs the facts and the merge command.
 # env = ["MY_VARIABLE"]
+# A command prefix that wraps every call to the bridge, so the bridge and its workers run in an OS sandbox that
+# cannot read the owner's credential files (docs/sandbox-boundary.md). macOS: usr's sbx, with read/write grants only
+# for the worktree root, the bridge state and a separate worker credential directory. Linux: run the bridge as a
+# low-privileged user. The service's working directory must be inside a granted tree for sbx.
+# sandbox = ["sbx", "--rw", "/srv/boss/worktrees", "--rw", "/srv/boss/bridge-state", "--ro", "/srv/usr", "--"]
+# sandbox = ["sudo", "-n", "-u", "boss-worker", "--"]
 
 # Read-only commands. Their output goes into every prompt, so the model provider sees it.
 [[facts]]

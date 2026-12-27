@@ -60,6 +60,14 @@ The bridge and the workers it starts never get Boss's environment: each bridge c
 `XDG_STATE_HOME`, `XDG_RUNTIME_DIR`, `LC_*` and `USR_*`, plus the names you list in `[workers] env`. A token exported for Boss, such as `GH_TOKEN` for the facts or the merge command,
 stays in Boss's process. Git commands Boss runs itself keep the owner's environment so a fetch can use it.
 
+That is not enough against a worker running as your Unix user, which can read your credential files. `[workers]
+sandbox` is a command prefix Boss puts before every call to the bridge, so the bridge and the workers it starts run
+under an OS boundary: `sbx` on macOS (Seatbelt; the worker gets a private home and `Operation not permitted` on your
+files) or a separate low-privileged user on Linux (`sudo -n -u boss-worker --`).
+[docs/sandbox-boundary.md](docs/sandbox-boundary.md) has the threat model, the grants a worker needs (worktree root,
+bridge state, a separate scoped credential) and what is and is not isolated. Without it, workers can read anything your
+user can.
+
 ## Approvals
 
 A turn asks to merge one pull request at an exact head commit with `request_approval` (repository, pull request number
@@ -110,10 +118,11 @@ example body. A check on a real iPhone remains the owner's.
 - **The approval boundary.** Boss enforces it for what Boss starts: the model and the workers have no tool or path to
   approve or merge, decisions come only from your paired-device messages, each approval is bound to one pull request at
   one commit, and the worker bridge runs without Boss's environment, so credentials exported in Boss's environment are
-  not handed to workers. Workers are still ordinary coding agents running as your user on the host, and can read what
-  your user can read: git and gh credentials in files, your SSH keys, the state directory. For a hard lock, run workers
-  as a separate OS user or rely on usr's admission controls. A limit written in your standing orders is an instruction,
-  not a lock.
+  not handed to workers. For the files themselves, configure `[workers] sandbox` (see "Workers" and
+  [docs/sandbox-boundary.md](docs/sandbox-boundary.md)): on macOS `sbx` confines workers so they cannot read your home,
+  `~/.ssh`, `gh` stores or the state directory; on Linux run the bridge as a separate low-privileged user. Without a
+  sandbox, workers run as your user and can read what your user can read. A limit in your standing orders is an
+  instruction, not a lock.
 - **Your settings file is not a place for secrets.** It is made to live in public dotfiles. The chat and the paired
   devices are in the state directory, readable by your user alone.
 - **Backup.** Stop Boss, then run `boss backup SETTINGS DEST`. It takes Boss's lock, snapshots both databases with

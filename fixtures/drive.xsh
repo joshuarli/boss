@@ -59,7 +59,7 @@ export proc xfx_binary() -> Result[Path, Error] {
 
 ## Write a settings file and everything it names below ROOT, and start the scripted provider.
 export proc settings(
-  xsh: Path, root: Path, extra = "", merge = true, workers_env: List[Str] = [], xfx_provider = "omlx",
+  xsh: Path, root: Path, extra = "", merge = true, workers_env: List[Str] = [], workers_sandbox: List[Str] = [], xfx_provider = "omlx",
   xfx_model = "local-model", xfx_extra = "",
 ) -> Result[Path, Error] {
   for place in ["desk", "bench", "checkouts"] { (root / place).mkdir() }
@@ -94,6 +94,8 @@ exec '{xfx}' "$@"
 """, mode: 0o700)
   let names_text = [f"\"{name}\"" for name in workers_env].join(", ")
   let workers_env_line = if names_text == "" { "" } else { f"env = [{names_text}]" }
+  let sandbox_text = [f"\"{word}\"" for word in workers_sandbox].join(", ")
+  let workers_sandbox_line = if sandbox_text == "" { "" } else { f"sandbox = [{sandbox_text}]" }
   let file = root / "boss.toml"
   file.write(f"""origin = "{ORIGIN}"
 listen = "127.0.0.1:0"
@@ -117,6 +119,7 @@ repositories = ["{root / "checkouts"}"]
 most = 2
 look_seconds = 1
 {workers_env_line}
+{workers_sandbox_line}
 {merging}
 [[facts]]
 name = "Kettle"

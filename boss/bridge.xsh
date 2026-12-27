@@ -84,7 +84,7 @@ proc run_capture(argv: List[Str], limit: Duration, child_env: Map[Str, Bytes]?) 
 proc call(workers: config.Workers, argv: List[Str], limit: Duration, extra: Map[Str, Bytes] = {}) -> Result[Str, Error] {
   var child_env = bridge_env(workers)?
   for {key, value} in extra { child_env[key] = value }
-  run_capture(argv, limit, child_env)
+  run_capture([@workers.sandbox, @argv], limit, child_env)
 }
 
 # Boss's own Git work on the checkout keeps the owner's environment (a fetch may need it).
