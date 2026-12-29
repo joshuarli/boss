@@ -1,6 +1,14 @@
 # Boss roadmap
 
-This is the only plan for this repository and the place to resume work.
+This roadmap holds design and acceptance. Open work and owner dependencies live in `work/tickets/` and `work/decisions/`. To resume, inspect the relevant ticket, its dependencies and canonical decision IDs, and the cited source revision. Reconcile the current host and authorization before acting; records are not permission or owner answers. The reader is query-only; independently verify fulfillment before retiring an edge.
+
+For a read-only readiness view, run the verified [usr work reader](https://github.com/joshuarli/usr/blob/c4a531fe0ca2fe6f5f85f17a26170f332034ea39/tools/work/work.xsh) with Stuff's `fleet/xsh` from this checkout, supplying the current Boss revision:
+
+```sh
+/path/to/stuff/fleet/xsh /path/to/verified/work.xsh -- snapshot-v2 --source joshuarli/boss "$(git rev-parse HEAD)" work/tickets --decisions work/decisions
+```
+
+Use a clean, reviewed checkout; the reader does not authenticate an owner answer, verify live fulfillment, or authorize execution.
 
 ## Status
 
@@ -12,14 +20,19 @@ Stage 4 is built in this repository: the goal scenario passes with a reboot, and
 
 What was tried with the real model and the real bridge on the host: a scout answered a question about a repository, and a worker made a change with a test and opened a pull request, which Boss checked and reported. The service was killed seconds after a start, and one worker went on. A kill during a start is covered only by the tests.
 
-What is missing:
+Outstanding work is tracked in `work/tickets/`: BOSS-1 covers the physical phone check,
+BOSS-2 live XFX cache proof, BOSS-3 deployment, BOSS-4 retirement of the predecessor
+thread, and BOSS-5 host sandbox setup.
+The scripted XFX cache test is not live provider proof. The sandbox prefix is built;
+host configuration and verification are separate from implementation. The owner has
+already authorized xd in production as recorded below; do not reopen that decision.
 
-- A real iPhone check of the Web Push notification flow, including an approval request with the browser closed.
-- A run on a real iPhone.
-- A live XFX run on the host, which needs owner approval.
-- The OS sandbox configured on the host (`[workers] sandbox`): `sbx` grants on macOS or the separate low-privileged
-  worker user on Linux (docs/sandbox-boundary.md). Until it is configured there, workers run as the owner's user and
-  can read the owner's credential files; Boss is not ready for unrestricted takeover until this holds.
+The physical iPhone check includes running Boss and checking Web Push, including an
+approval request with the browser closed. A live XFX run on the host needs owner
+approval. The host must configure `[workers] sandbox` using `sbx` grants on macOS or
+the separate low-privileged worker user on Linux ([sandbox boundary](sandbox-boundary.md)).
+Until then workers run as the owner's user and can read the owner's credential files;
+Boss is not ready for unrestricted takeover.
 
 ## Goal
 

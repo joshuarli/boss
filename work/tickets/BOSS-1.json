@@ -1,0 +1,1 @@
+{"kind":"ticket","version":2,"ref":{"repo":"joshuarli/boss","id":"BOSS-1"},"title":"Verify Boss and Web Push on a physical phone","state":"open","scope":["README.md","docs/roadmap.md","tests/push.xsh"],"decision_ids":["BOSS-1/phone"]}

@@ -1,6 +1,6 @@
 # boss
 
-Read the [roadmap](docs/roadmap.md) first. It is the only plan and the place to resume work.
+Read the [roadmap](docs/roadmap.md) first. Resume open work from `work/tickets/` and its linked `work/decisions/`; the roadmap retains design and acceptance criteria. Before parking work or reporting an owner blocker, cite its canonical decision ID in the affected ticket and handoff. A record grants no permission to act or answer for the owner.
 
 - This repository is public and generic. No host, person, project, address or token of an owner goes in it.
 - Ship XSH, plus plain HTML, CSS and JavaScript for the page. No build step, package manager or framework.
