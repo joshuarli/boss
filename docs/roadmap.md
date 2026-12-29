@@ -1,25 +1,17 @@
 # Boss roadmap
 
-This is the only plan for this repository and the place to resume work.
+Resume from the [typed tickets](../work/tickets/) and their [decision records](../work/decisions/).
+The [fleet inbox](https://github.com/laputa-systems/stuff/blob/main/docs/work-tracking.md#owner-inbox)
+projects these records. Consult the exact source revision before acting. A recommendation
+cannot authorize a model call, deploy a service or retire a coordinator.
 
 ## Status
 
-Planned 2026-12-25. **Stages 1 and 2 are built and run on the owner's host since 2026-12-26, behind the HTTPS edge. Stage 3 approvals are built, and Web Push notifications are built.**
-
-What works: the chat log, pairing, the page, Web Push notifications to paired devices, and turns that a fresh model run answers with Boss's own tools only. Boss starts, answers, steers, stops and closes workers, keeps notes and sets timers. A turn that keeps failing on events leaves one notice on the page until a turn succeeds. A broken work item or a work loop that keeps failing leaves a durable notice that survives a kill or unclean restart. It asks the owner in chat to approve merging a pull request at an exact head commit; the owner approves or denies from a paired device, and Boss merges once at that commit, voids an approval whose pull request moved or closed, and reports the result. Boss sends a content-free Web Push message to paired devices when a new `boss`, `failure`, `ask` or `notice` entry appears. The page can load older entries than the newest 200. A backup restores on a clean directory. The tests run stages 1 to 4 on XFX with a scripted loopback provider; live XFX model calls need owner approval. The tests pass on macOS arm64 and need `xfx` on `PATH`.
-
-Stage 4 is built in this repository: the goal scenario passes with a reboot, and a backup restores on a clean directory. What remains for stage 4 is the owner's: deploy it and retire the River Pilot Chief of Staff thread.
-
-What was tried with the real model and the real bridge on the host: a scout answered a question about a repository, and a worker made a change with a test and opened a pull request, which Boss checked and reported. The service was killed seconds after a start, and one worker went on. A kill during a start is covered only by the tests.
-
-What is missing:
-
-- A real iPhone check of the Web Push notification flow, including an approval request with the browser closed.
-- A run on a real iPhone.
-- A live XFX run on the host, which needs owner approval.
-- The OS sandbox configured on the host (`[workers] sandbox`): `sbx` grants on macOS or the separate low-privileged
-  worker user on Linux (docs/sandbox-boundary.md). Until it is configured there, workers run as the owner's user and
-  can read the owner's credential files; Boss is not ready for unrestricted takeover until this holds.
+The scripted loopback tests cover the service, approvals, worker recovery and restore.
+They cannot establish live prompt-cache behavior (decision:BOSS-2/live-xfx), notification
+delivery on a phone (decision:BOSS-1/phone) or isolation on the installed host
+(decision:BOSS-5/sandbox). Deployment (decision:BOSS-3/deploy) and retirement of the
+predecessor (decision:BOSS-4/retire) are separate actions.
 
 ## Goal
 

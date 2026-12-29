@@ -1,6 +1,9 @@
 # boss
 
-Read the [roadmap](docs/roadmap.md) first. It is the only plan and the place to resume work.
+Use the [design](docs/roadmap.md) for context. File and resume work through `work/tickets/`.
+Before parking work or reporting an owner dependency, link its canonical `work/decisions/`
+ID from the affected ticket and handoff. Agent summaries may quote the inbox.
+Keep ordinary implementation choices with the worker. No record grants permission to act or answer for the owner.
 
 - This repository is public and generic. No host, person, project, address or token of an owner goes in it.
 - Ship XSH, plus plain HTML, CSS and JavaScript for the page. No build step, package manager or framework.

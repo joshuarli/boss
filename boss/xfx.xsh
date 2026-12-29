@@ -120,7 +120,7 @@ proc perform(home: Path, cwd: Path, prompt: Str, binary: Str, provider: Str, mod
     env: {FX_HOME: f"{home}"},
   )
   let child = process.spawn_duplex(plan, RUN_TIME)?
-  let outcome = session(child, cwd, prompt, server)
+  let outcome = session(child, cwd, prompt)
   child.close_stdin()
   let err_bytes = if let Ok(bytes) = child.read_stderr(65536) { bytes ?? b"" } else { b"" }
   let status = wait child?
@@ -134,15 +134,13 @@ proc perform(home: Path, cwd: Path, prompt: Str, binary: Str, provider: Str, mod
   }
 }
 
-proc session(child: ProcessHandle, cwd: Path, prompt: Str, server: Server) -> Result[Str, Error] {
+proc session(child: ProcessHandle, cwd: Path, prompt: Str) -> Result[Str, Error] {
   let initial: Map[Any] = {
     protocolVersion: 1,
     clientCapabilities: {fs: {readTextFile: false, writeTextFile: false}, terminal: false},
   }
   let _ = exchange(child, 1, "initialize", initial)?
-  let server_args = server.args ?? []
-  let acp_server: Map[Any] = {name: "boss", command: server.command, args: server_args}
-  let created = exchange(child, 2, "session/new", {cwd: f"{cwd}", mcpServers: [acp_server]})?
+  let created = exchange(child, 2, "session/new", {cwd: f"{cwd}", mcpServers: []})?
   let session_id = (created.result.get("sessionId") ?? null).require(Str)?
   let asked = exchange(child, 3, "session/prompt", {sessionId: session_id, prompt: [{type: "text", text: prompt}]})?
   let stop = (asked.result.get("stopReason") ?? null).require(Str)?

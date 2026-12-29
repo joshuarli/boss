@@ -79,6 +79,7 @@ test a_worker_runs_until_boss_closes_its_work { |ctx|
   assert "acceptance: met" in news.body and "The lid is closed." in news.body
   let closed = drive.until_said(scene.boss, scene.cookie, .Action, "Closed lid: The lid is closed.")?
   assert "Its worktree is removed" in closed.body and !tree.exists()?
+  let _ = drive.until_said(scene.boss, scene.cookie, .Quiet, "")?
   let seen = drive.log(scene.boss, scene.cookie)?
   assert [entry.kind for entry in seen if entry.kind != .Action] == [store.Owner, store.Boss, store.Event, store.Quiet]
   let last = prompt(root)?

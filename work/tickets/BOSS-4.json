@@ -1,0 +1,1 @@
+{"kind":"ticket","version":2,"ref":{"repo":"joshuarli/boss","id":"BOSS-4"},"title":"Retire the predecessor coordination thread","state":"open","scope":["docs/roadmap.md"],"decision_ids":["BOSS-4/retire"]}
