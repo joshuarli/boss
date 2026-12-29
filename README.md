@@ -42,7 +42,7 @@ assistant text. Configure `[xfx]` in `boss.toml` (`binary`, `provider`, `model`,
 `protocol` and `key_file` for a route that takes a dedicated credential file; XFX reads that file, Boss never does);
 `[model] command` remains as the generic prompt-on-stdin, reply-on-stdout runner.
 
-Live XFX model calls need the owner's approval and are gated. The tests drive the real service and real `xfx acp`
+Live XFX model calls require decision:BOSS-2/live-xfx. The tests drive the real service and real `xfx acp`
 through a scripted loopback Chat Completions provider, and need `xfx` on `PATH`.
 
 ## Workers
@@ -88,7 +88,7 @@ paired device can approve: Boss reads decisions from `owner` entries only, so th
 reports and unpaired devices cannot. The merge runs in Boss's own process with the owner's environment, the same one the
 facts use, and never in the bridge or a worker.
 
-A real iPhone run, including a Web Push notification with the browser closed, is still on the [roadmap](docs/roadmap.md).
+The physical iPhone check, including delivery with the browser closed, is [decision:BOSS-1/phone](work/decisions/boss-1-phone.json).
 
 ## Notifications
 

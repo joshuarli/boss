@@ -1,38 +1,17 @@
 # Boss roadmap
 
-This roadmap holds design and acceptance. Open work and owner dependencies live in `work/tickets/` and `work/decisions/`. To resume, inspect the relevant ticket, its dependencies and canonical decision IDs, and the cited source revision. Reconcile the current host and authorization before acting; records are not permission or owner answers. The reader is query-only; independently verify fulfillment before retiring an edge.
-
-For a read-only readiness view, run the verified [usr work reader](https://github.com/joshuarli/usr/blob/c4a531fe0ca2fe6f5f85f17a26170f332034ea39/tools/work/work.xsh) with Stuff's `fleet/xsh` from this checkout, supplying the current Boss revision:
-
-```sh
-/path/to/stuff/fleet/xsh /path/to/verified/work.xsh -- snapshot-v2 --source joshuarli/boss "$(git rev-parse HEAD)" work/tickets --decisions work/decisions
-```
-
-Use a clean, reviewed checkout; the reader does not authenticate an owner answer, verify live fulfillment, or authorize execution.
+Resume from the [typed tickets](../work/tickets/) and their [decision records](../work/decisions/).
+The [fleet inbox](https://github.com/laputa-systems/stuff/blob/main/docs/work-tracking.md#owner-inbox)
+projects these records. Consult the exact source revision before acting. A recommendation
+cannot authorize a model call, deploy a service or retire a coordinator.
 
 ## Status
 
-Planned 2026-12-25. **Stages 1 and 2 are built and run on the owner's host since 2026-12-26, behind the HTTPS edge. Stage 3 approvals are built, and Web Push notifications are built.**
-
-What works: the chat log, pairing, the page, Web Push notifications to paired devices, and turns that a fresh model run answers with Boss's own tools only. Boss starts, answers, steers, stops and closes workers, keeps notes and sets timers. A turn that keeps failing on events leaves one notice on the page until a turn succeeds. A broken work item or a work loop that keeps failing leaves a durable notice that survives a kill or unclean restart. It asks the owner in chat to approve merging a pull request at an exact head commit; the owner approves or denies from a paired device, and Boss merges once at that commit, voids an approval whose pull request moved or closed, and reports the result. Boss sends a content-free Web Push message to paired devices when a new `boss`, `failure`, `ask` or `notice` entry appears. The page can load older entries than the newest 200. A backup restores on a clean directory. The tests run stages 1 to 4 on XFX with a scripted loopback provider; live XFX model calls need owner approval. The tests pass on macOS arm64 and need `xfx` on `PATH`.
-
-Stage 4 is built in this repository: the goal scenario passes with a reboot, and a backup restores on a clean directory. What remains for stage 4 is the owner's: deploy it and retire the River Pilot Chief of Staff thread.
-
-What was tried with the real model and the real bridge on the host: a scout answered a question about a repository, and a worker made a change with a test and opened a pull request, which Boss checked and reported. The service was killed seconds after a start, and one worker went on. A kill during a start is covered only by the tests.
-
-Outstanding work is tracked in `work/tickets/`: BOSS-1 covers the physical phone check,
-BOSS-2 live XFX cache proof, BOSS-3 deployment, BOSS-4 retirement of the predecessor
-thread, and BOSS-5 host sandbox setup.
-The scripted XFX cache test is not live provider proof. The sandbox prefix is built;
-host configuration and verification are separate from implementation. The owner has
-already authorized xd in production as recorded below; do not reopen that decision.
-
-The physical iPhone check includes running Boss and checking Web Push, including an
-approval request with the browser closed. A live XFX run on the host needs owner
-approval. The host must configure `[workers] sandbox` using `sbx` grants on macOS or
-the separate low-privileged worker user on Linux ([sandbox boundary](sandbox-boundary.md)).
-Until then workers run as the owner's user and can read the owner's credential files;
-Boss is not ready for unrestricted takeover.
+The scripted loopback tests cover the service, approvals, worker recovery and restore.
+They cannot establish live prompt-cache behavior (decision:BOSS-2/live-xfx), notification
+delivery on a phone (decision:BOSS-1/phone) or isolation on the installed host
+(decision:BOSS-5/sandbox). Deployment (decision:BOSS-3/deploy) and retirement of the
+predecessor (decision:BOSS-4/retire) are separate actions.
 
 ## Goal
 
