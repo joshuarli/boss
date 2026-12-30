@@ -138,8 +138,19 @@ test a_closed_pull_request_voids_its_approval { |ctx|
   assert state_of(scene.root, id)? == .Void
 }
 
-test a_kill_after_the_merge_call_reports_once_without_merging_again { |ctx|
+test a_different_landed_head_voids_approval_without_a_merge { |ctx|
   let scene = open(ctx)?
+  let id = request_approval(scene.root, scene.boss, scene.cookie)?
+  drive.forge_pr(scene.root, .Landed, NEXT)
+  let _ = drive.say(scene.boss, scene.cookie, 2, f"approve {id}")?
+  let event = drive.until_said(scene.boss, scene.cookie, .Event, f"Approval {id} is void")?
+  assert HEAD in event.body and NEXT in event.body and "nothing was merged" not in event.body
+  assert drive.merges(scene.root)?.is_empty()
+  assert count_actions(scene.boss, scene.cookie, "pull request 7")? == 0
+  assert state_of(scene.root, id)? == .Void
+}
+
+proc interrupt_merge(scene: Scene) -> Result[Str, Error] {
   (scene.root / "bench/hold-merge").write("")
   let id = request_approval(scene.root, scene.boss, scene.cookie)?
   let _ = drive.say(scene.boss, scene.cookie, 2, f"approve {id}")?
@@ -148,6 +159,24 @@ test a_kill_after_the_merge_call_reports_once_without_merging_again { |ctx|
   process.kill(scene.boss.process.pid, "KILL")
   let _ = wait scene.boss.process
   (scene.root / "bench/hold-merge").remove()
+  Ok(id)
+}
+
+test recovery_rejects_a_different_landed_head_without_retrying { |ctx|
+  let scene = open(ctx)?
+  let id = interrupt_merge(scene)?
+  drive.forge_pr(scene.root, .Landed, NEXT)
+  let boss = drive.start(ctx.xsh_bin, scene.root)?
+  let event = drive.until_said(boss, scene.cookie, .Event, f"Approval {id} is void")?
+  assert HEAD in event.body and NEXT in event.body and "nothing was merged" not in event.body
+  assert drive.merges(scene.root)?.len() == 1
+  assert count_actions(boss, scene.cookie, "pull request 7")? == 0
+  assert state_of(scene.root, id)? == .Void
+}
+
+test a_kill_after_the_merge_call_reports_once_without_merging_again { |ctx|
+  let scene = open(ctx)?
+  let id = interrupt_merge(scene)?
   let boss = drive.start(ctx.xsh_bin, scene.root)?
   let _ = drive.until_said(boss, scene.cookie, .Action, f"Already merged acme/teapot pull request 7 at {HEAD}.")?
   time.sleep(1s)

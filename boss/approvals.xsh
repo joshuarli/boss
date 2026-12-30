@@ -120,6 +120,13 @@ proc view(merge: config.Merge, job: Job) -> Result[Forge, Error] {
   Ok(json.decode(call(merge.view, job, VIEW_TIME)?)?.require()?)
 }
 
+pure resolved(job: Job, seen: Forge) -> model.Finding? {
+  return .Rejected("the pull request is closed") when seen.state == .Closed
+  if seen.head != job.head { return .Rejected(f"the pull request head moved from {job.head} to {seen.head}") }
+  if seen.state == .Landed { return .Applied(f"Already merged {job.repository} pull request {job.pull} at {job.head}.") }
+  null
+}
+
 ## Try the merge of one approved target. Applied means merged or already merged; Rejected means the approval is void
 ## because the target changed; Doubt means the forge could not be read or answered badly.
 export proc attempt(settings: config.Config, effect: runtime.Effect) -> model.Finding {
@@ -127,9 +134,7 @@ export proc attempt(settings: config.Config, effect: runtime.Effect) -> model.Fi
   let merge = settings.merge
   return .Rejected("merging is not configured") when merge == null
   let seen = view(merge, job) ?? { |problem| return .Doubt(clipped(f"the pull request cannot be read: {problem.message}", 2000)) }
-  if seen.state == .Landed { return .Applied(f"Already merged {job.repository} pull request {job.pull} at {job.head}.") }
-  return .Rejected("the pull request is closed") when seen.state == .Closed
-  if seen.head != job.head { return .Rejected(f"the pull request head moved from {job.head} to {seen.head}") }
+  if let finding = resolved(job, seen) { return finding }
   match call(merge.merge, job, MERGE_TIME) {
     Ok(_) => .Applied(f"Merged {job.repository} pull request {job.pull} at {job.head}."),
     Err(problem) => .Doubt(clipped(f"the merge command failed: {problem.message}", 2000)),
@@ -142,9 +147,7 @@ export proc trace(settings: config.Config, payload: Any) -> model.Finding {
   let merge = settings.merge
   return .Doubt("merging is not configured, so Boss cannot see whether the merge happened") when merge == null
   let seen = view(merge, job) ?? { |problem| return .Doubt(clipped(f"the pull request cannot be read: {problem.message}", 2000)) }
-  if seen.state == .Landed { return .Applied(f"Already merged {job.repository} pull request {job.pull} at {job.head}.") }
-  return .Rejected("the pull request is closed") when seen.state == .Closed
-  if seen.head != job.head { return .Rejected(f"the pull request head moved from {job.head} to {seen.head}") }
+  if let finding = resolved(job, seen) { return finding }
   .NotApplied("the pull request is still open at the approved commit")
 }
 
@@ -169,9 +172,9 @@ export pure decide(view: runtime.View) -> Result[model.Move, Error] {
         Merging => {
           let outcome = match finding {
             model.Applied(value) => Outcome(state: .Merged, text: value.require()?)
-            model.Rejected(why) => Outcome(state: .Void, text: f"Approval {job.approval} is void; nothing was merged: {why}")
-            model.NotApplied(why) => Outcome(state: .Void, text: f"Approval {job.approval} is void; nothing was merged: {why}")
-            model.Doubt(why) => Outcome(state: .Void, text: f"Approval {job.approval} is void; nothing was merged: {why}")
+            model.Rejected(why) => Outcome(state: .Void, text: f"Approval {job.approval} is void because {why}.")
+            model.NotApplied(why) => Outcome(state: .Void, text: f"Approval {job.approval} is void because {why}.")
+            model.Doubt(why) => Outcome(state: .Void, text: f"Approval {job.approval} is void because {why}.")
           }
           let request = model.Request(
             operation: "report", payload: Report(approval: job.approval, ...outcome),
